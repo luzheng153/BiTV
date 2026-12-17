@@ -6,7 +6,6 @@
 
 - 想自己编译：见 [BUILDING.md](BUILDING.md)
 - 各版本改了什么：见 [CHANGELOG.md](CHANGELOG.md)
-- 交接 / 架构与踩坑记录：见 [交接文档-2.8.md](交接文档-2.8.md)
 
 ---
 

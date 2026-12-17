@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:background="@color/bg_main"
+    android:padding="40dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/login_title"
+        android:textSize="36sp"
+        android:textColor="@color/text_primary" />
+
+    <ImageView
+        android:id="@+id/qr_image"
+        android:layout_width="360dp"
+        android:layout_height="360dp"
+        android:layout_marginTop="32dp"
+        android:background="#FFFFFFFF"
+        android:padding="12dp" />
+
+    <TextView
+        android:id="@+id/status_text"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:textSize="24sp"
+        android:textColor="@color/text_primary"
+        android:text="@string/login_hint" />
+
+    <TextView
+        android:id="@+id/btn_refresh"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:padding="16dp"
+        android:textSize="22sp"
+        android:textColor="@color/text_primary"
+        android:focusable="true"
+        android:focusableInTouchMode="false"
+        android:background="@drawable/bg_tab"
+        android:text="重新获取二维码" />
+
+</LinearLayout>

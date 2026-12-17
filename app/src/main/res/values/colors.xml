@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_main">#FF121212</color>
+    <!-- 卡片底色 #1E1E1E（中性灰，比 #121212 的页面底色亮一档，不偏蓝紫）；
+         焦点态用更亮的 #3A3A46 拉开选中差异 -->
+    <color name="bg_card">#FF1E1E1E</color>
+    <color name="bg_card_focus">#FF3A3A46</color>
+    <color name="accent">#FFFB7299</color>
+    <color name="accent_blue">#FF00AEEC</color>
+    <color name="text_primary">#FFEDEDED</color>
+    <color name="text_secondary">#FF9A9AA6</color>
+    <color name="focus_border">#FFFB7299</color>
+    <color name="live_badge">#FFE5423F</color>
+    <color name="scrim">#B3000000</color>
+</resources>

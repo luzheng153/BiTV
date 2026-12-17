@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/black"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <!-- 自带控制条（三角播放 / 快进图案）已关闭，画面下方只留一条细进度条 -->
+    <com.google.android.exoplayer2.ui.PlayerView
+        android:id="@+id/player_view"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:focusable="true"
+        android:focusableInTouchMode="false"
+        app:show_buffering="when_playing"
+        app:use_controller="false" />
+
+    <!-- 弹幕层：画在视频上方，不抢焦点 -->
+    <com.dsfish.bilitv.player.DanmakuView
+        android:id="@+id/danmaku_view"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- 加载：肥嘟嘟的圆环在转（30% 乳白），代替原来的系统转圈 -->
+    <com.dsfish.bilitv.player.LoadingCircle
+        android:id="@+id/loading"
+        android:layout_width="110dp"
+        android:layout_height="110dp"
+        android:layout_gravity="center" />
+
+    <TextView
+        android:id="@+id/info_text"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:layout_marginTop="120dp"
+        android:padding="16dp"
+        android:textSize="22sp"
+        android:textColor="#FFFFFFFF"
+        android:background="@drawable/bg_scrim"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/hud_text"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="32dp"
+        android:padding="14dp"
+        android:textSize="22sp"
+        android:textColor="#FFFFFFFF"
+        android:background="@drawable/bg_scrim"
+        android:visibility="gone" />
+
+    <!-- 暂停时 / 整点时的系统时间，显示在画面右上角 -->
+    <TextView
+        android:id="@+id/clock_text"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|right"
+        android:layout_marginTop="24dp"
+        android:layout_marginRight="32dp"
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:textSize="20sp"
+        android:textColor="#E6FFFFFF"
+        android:background="@drawable/bg_scrim"
+        android:focusable="false"
+        android:visibility="gone" />
+
+    <!-- 暂停时显示完整标题（不省略、可换行），播放中隐藏 -->
+    <TextView
+        android:id="@+id/title_text"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|left"
+        android:layout_marginTop="20dp"
+        android:layout_marginLeft="32dp"
+        android:layout_marginRight="180dp"
+        android:maxWidth="620dp"
+        android:paddingLeft="14dp"
+        android:paddingRight="14dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        android:textSize="22sp"
+        android:lineSpacingExtra="4dp"
+        android:maxLines="4"
+        android:textColor="#F2FFFFFF"
+        android:background="@drawable/bg_scrim"
+        android:focusable="false"
+        android:visibility="gone" />
+
+    <!-- 暂停水印：画面正中两根肥竖条（30% 乳白），不影响按键 -->
+    <com.dsfish.bilitv.player.PauseWatermark
+        android:id="@+id/pause_watermark"
+        android:layout_width="150dp"
+        android:layout_height="150dp"
+        android:layout_gravity="center"
+        android:visibility="gone" />
+
+    <!-- 底部细进度条：1.8dp（比原来的 6dp 细 70%），没有按钮和图标，直播时隐藏 -->
+    <com.dsfish.bilitv.player.ThinProgressBar
+        android:id="@+id/bottom_progress"
+        android:layout_width="match_parent"
+        android:layout_height="1.8dp"
+        android:layout_gravity="bottom"
+        android:visibility="gone" />
+
+    <!-- 进度条左上方的小字：已播放 / 总时长（mm:ss），不抢焦点 -->
+    <TextView
+        android:id="@+id/time_text"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|left"
+        android:layout_marginLeft="16dp"
+        android:layout_marginBottom="7dp"
+        android:textSize="11sp"
+        android:textColor="#99FFFFFF"
+        android:shadowColor="#B3000000"
+        android:shadowRadius="4"
+        android:focusable="false"
+        android:visibility="gone" />
+
+
+    <!-- 播放列表：占屏幕右侧 40%（384dp = 960dp 屏宽的 40%），左右键整页翻 -->
+    <LinearLayout
+        android:id="@+id/next_panel"
+        android:layout_width="384dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="right"
+        android:orientation="vertical"
+        android:background="@drawable/bg_playlist_panel"
+        android:visibility="gone">
+
+        <!-- 标题：播放列表 · 共 N 集 -->
+        <TextView
+            android:id="@+id/next_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingLeft="24dp"
+            android:paddingRight="24dp"
+            android:paddingTop="22dp"
+            android:paddingBottom="14dp"
+            android:textSize="22sp"
+            android:textStyle="bold"
+            android:textColor="#FFFFFFFF"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="播放列表" />
+
+        <!-- 分页提示：第 1 / 20 页 · 左右键翻页 -->
+        <TextView
+            android:id="@+id/next_page"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingLeft="24dp"
+            android:paddingRight="24dp"
+            android:paddingBottom="12dp"
+            android:textSize="14sp"
+            android:textColor="#FFFF9EC4"
+            android:maxLines="1"
+            android:text="第 1 / 1 页 · 左右键翻页" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#30FFFFFF" />
+
+        <!-- 剧集列表：一页固定条数，无需滚动 -->
+        <ScrollView
+            android:id="@+id/next_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:scrollbars="none"
+            android:focusable="false"
+            android:descendantFocusability="afterDescendants">
+
+            <LinearLayout
+                android:id="@+id/next_items"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp" />
+        </ScrollView>
+
+        <!-- 底部按键说明 -->
+        <TextView
+            android:id="@+id/next_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingLeft="24dp"
+            android:paddingRight="24dp"
+            android:paddingTop="12dp"
+            android:paddingBottom="18dp"
+            android:textSize="13sp"
+            android:textColor="#99FFFFFF"
+            android:text="上下键选集 · 左右键翻页 · 菜单键关闭" />
+    </LinearLayout>
+
+    <!-- 底部操作提示 -->
+    <TextView
+        android:id="@+id/tip_text"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|left"
+        android:layout_margin="28dp"
+        android:padding="12dp"
+        android:textSize="16sp"
+        android:textColor="#CCFFFFFF"
+        android:background="@drawable/bg_scrim"
+        android:text="确定 暂停/继续 · 左右快进退 · 下键 选集/相关推荐 · 菜单键 设置 · 连按两次返回退出\n触摸 / 鼠标：点画面暂停 · 双击左右两侧快进退 · 长按开播放列表 · 右键开设置 · 拖底部进度条跳转" />
+
+</FrameLayout>

@@ -1,0 +1,329 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/bg_main">
+
+    <!-- 顶部 Tab 栏 -->
+    <LinearLayout
+        android:id="@+id/tab_bar"
+        android:layout_width="match_parent"
+        android:layout_height="62dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingLeft="30dp"
+        android:paddingRight="30dp"
+        android:background="@color/bg_main">
+
+        <!-- Tab 太多时遥控器左右键可横向滚动 -->
+        <HorizontalScrollView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:scrollbars="none"
+            android:fillViewport="false">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <!-- 搜索放到最左边，固定用放大镜图标，不显示关键词 -->
+                <TextView
+                    android:id="@+id/tab_search"
+                    style="@style/TabText"
+                    android:layout_marginRight="6dp"
+                    android:paddingLeft="14dp"
+                    android:paddingRight="14dp"
+                    android:text=""
+                    android:drawableLeft="@drawable/ic_search"
+                    android:contentDescription="@string/tab_search" />
+
+                <TextView
+                    android:id="@+id/tab_rcmd"
+                    style="@style/TabText"
+                    android:text="@string/tab_rcmd" />
+
+                <TextView
+                    android:id="@+id/tab_dynamic"
+                    style="@style/TabText"
+                    android:text="@string/tab_dynamic" />
+
+                <TextView
+                    android:id="@+id/tab_follow"
+                    style="@style/TabText"
+                    android:text="@string/tab_follow" />
+
+                <TextView
+                    android:id="@+id/tab_live"
+                    style="@style/TabText"
+                    android:text="@string/tab_live" />
+
+                <TextView
+                    android:id="@+id/tab_history"
+                    style="@style/TabText"
+                    android:text="@string/tab_history" />
+
+                <TextView
+                    android:id="@+id/tab_fav"
+                    style="@style/TabText"
+                    android:text="@string/tab_fav" />
+
+                <TextView
+                    android:id="@+id/tab_hot"
+                    style="@style/TabText"
+                    android:text="@string/tab_hot" />
+
+                <TextView
+                    android:id="@+id/tab_rank"
+                    style="@style/TabText"
+                    android:text="@string/tab_rank" />
+
+                <TextView
+                    android:id="@+id/tab_bangumi"
+                    style="@style/TabText"
+                    android:text="@string/tab_bangumi" />
+
+                <TextView
+                    android:id="@+id/tab_film"
+                    style="@style/TabText"
+                    android:text="@string/tab_film" />
+
+            </LinearLayout>
+        </HorizontalScrollView>
+
+        <TextView
+            android:id="@+id/settings_btn"
+            style="@style/TabText"
+            android:layout_marginLeft="12dp"
+            android:text="设置" />
+
+        <FrameLayout
+            android:id="@+id/user_area"
+            android:layout_width="wrap_content"
+            android:layout_height="52dp"
+            android:minWidth="52dp"
+            android:layout_marginLeft="12dp"
+            android:focusable="true"
+            android:focusableInTouchMode="false"
+            android:background="@drawable/bg_face_rect"
+            android:contentDescription="账号">
+
+            <ImageView
+                android:id="@+id/user_face"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
+                android:scaleType="centerCrop"
+                android:contentDescription="用户头像" />
+
+            <TextView
+                android:id="@+id/user_login_tip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:text="登录"
+                android:textSize="20sp"
+                android:textColor="@color/text_primary"
+                android:visibility="gone" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- 搜索结果二级菜单：视频 / 直播 / 用户 / 番剧 / 影视（只在搜索结果页显示） -->
+    <LinearLayout
+        android:id="@+id/search_tabs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingLeft="30dp"
+        android:paddingRight="30dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/st_video"
+            style="@style/SubTabText"
+            android:text="视频" />
+
+        <TextView
+            android:id="@+id/st_live"
+            style="@style/SubTabText"
+            android:text="直播" />
+
+        <TextView
+            android:id="@+id/st_user"
+            style="@style/SubTabText"
+            android:text="用户" />
+
+        <TextView
+            android:id="@+id/st_bangumi"
+            style="@style/SubTabText"
+            android:text="番剧" />
+
+        <TextView
+            android:id="@+id/st_film"
+            style="@style/SubTabText"
+            android:text="影视" />
+    </LinearLayout>
+
+    <!-- 搜索结果排序行：默认 / 播放量 / 最新发布（只在搜索结果页显示） -->
+    <LinearLayout
+        android:id="@+id/search_sort_tabs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingLeft="30dp"
+        android:paddingRight="30dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/so_default"
+            style="@style/SubTabText"
+            android:text="默认排序" />
+
+        <TextView
+            android:id="@+id/so_click"
+            style="@style/SubTabText"
+            android:text="播放量" />
+
+        <TextView
+            android:id="@+id/so_pubdate"
+            style="@style/SubTabText"
+            android:text="最新发布" />
+    </LinearLayout>
+
+    <!-- 热门二级菜单：热门视频 / 每周必看（只在热门 Tab 显示） -->
+    <LinearLayout
+        android:id="@+id/hot_tabs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingLeft="30dp"
+        android:paddingRight="30dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/hot_video"
+            style="@style/SubTabText"
+            android:text="热门视频" />
+
+        <TextView
+            android:id="@+id/hot_weekly"
+            style="@style/SubTabText"
+            android:text="每周必看" />
+    </LinearLayout>
+
+    <!-- 每周必看期数菜单：第403期 / 第402期 …（只在每周必看模式显示，可横向滚动） -->
+    <HorizontalScrollView
+        android:id="@+id/weekly_tabs_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:scrollbars="none"
+        android:paddingLeft="30dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/weekly_tabs"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingRight="30dp" />
+    </HorizontalScrollView>
+
+    <!-- 排行榜分类菜单：全站 / 番剧 / 国创 / 电影 … / 影视（只在排行榜 Tab 显示，可横向滚动） -->
+    <HorizontalScrollView
+        android:id="@+id/rank_tabs_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:scrollbars="none"
+        android:paddingLeft="30dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/rank_tabs"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingRight="30dp" />
+    </HorizontalScrollView>
+
+    <!-- 直播分区菜单：一级频道 + 二级分区（只在直播 Tab 显示，可横向滚动） -->
+    <HorizontalScrollView
+        android:id="@+id/live_tabs_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:scrollbars="none"
+        android:paddingLeft="30dp"
+        android:paddingBottom="4dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/live_tabs"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingRight="30dp" />
+    </HorizontalScrollView>
+
+    <HorizontalScrollView
+        android:id="@+id/live_sub_tabs_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:scrollbars="none"
+        android:paddingLeft="30dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/live_sub_tabs"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingRight="30dp" />
+    </HorizontalScrollView>
+
+    <!-- 内容区 -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/recycler"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:paddingLeft="48dp"
+            android:paddingRight="48dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="6dp"
+            android:clipToPadding="false"
+            android:scrollbars="none"
+            android:focusable="true"
+            android:descendantFocusability="afterDescendants" />
+
+        <TextView
+            android:id="@+id/empty_view"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:textSize="24sp"
+            android:textColor="@color/text_secondary"
+            android:visibility="gone"
+            android:focusable="true"
+            android:background="@drawable/bg_tab"
+            android:text="@string/loading" />
+    </FrameLayout>
+
+</LinearLayout>

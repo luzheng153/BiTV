@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 焦点：与进度条已播部分同色的粉底 -->
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#80FF6699" />
+            <corners android:radius="6dp" />
+        </shape>
+    </item>
+    <!-- 当前播放集：淡粉底 -->
+    <item android:state_selected="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#30FF6699" />
+            <corners android:radius="6dp" />
+        </shape>
+    </item>
+    <!-- 普通行：与进度条未播部分同色的半透明白 -->
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#12FFFFFF" />
+            <corners android:radius="6dp" />
+        </shape>
+    </item>
+</selector>

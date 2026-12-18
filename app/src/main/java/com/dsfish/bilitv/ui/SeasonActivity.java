@@ -21,6 +21,7 @@ import com.dsfish.bilitv.api.BiliApi;
 import com.dsfish.bilitv.api.Http;
 import com.dsfish.bilitv.model.CardItem;
 import com.dsfish.bilitv.player.PlayerActivity;
+import com.dsfish.bilitv.util.Anim;
 import com.dsfish.bilitv.util.Async;
 import com.dsfish.bilitv.util.Sp;
 
@@ -54,6 +55,7 @@ public class SeasonActivity extends AppCompatActivity {
         i.putExtra(EXTRA_SEASON, seasonId);
         i.putExtra(EXTRA_NAME, name);
         c.startActivity(i);
+        Anim.open(c, Anim.PAGE_IN);
     }
 
     /** 只有 ep_id（历史记录里的番剧）时用 */
@@ -62,6 +64,7 @@ public class SeasonActivity extends AppCompatActivity {
         i.putExtra(EXTRA_EP, epId);
         i.putExtra(EXTRA_NAME, name);
         c.startActivity(i);
+        Anim.open(c, Anim.PAGE_IN);
     }
 
     @Override
@@ -89,7 +92,7 @@ public class SeasonActivity extends AppCompatActivity {
         btnBack.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                finish();
+                Anim.backOut(SeasonActivity.this);
             }
         });
         btnBack.setOnFocusChangeListener(new FocusEffect());
@@ -128,6 +131,7 @@ public class SeasonActivity extends AppCompatActivity {
         }, new Async.Callback<BiliApi.Season>() {
             @Override
             public void onSuccess(BiliApi.Season season) {
+                if (isFinishing() || isDestroyed()) return;
                 seasonId = season.seasonId;
                 if (!TextUtils.isEmpty(season.title)) nameText.setText(season.title);
 
@@ -172,6 +176,7 @@ public class SeasonActivity extends AppCompatActivity {
 
             @Override
             public void onError(Exception e) {
+                if (isFinishing() || isDestroyed()) return;
                 String msg = e.getMessage() == null ? e.toString() : e.getMessage();
                 showEmpty(getString(R.string.load_failed) + "\n" + msg);
             }
@@ -247,7 +252,7 @@ public class SeasonActivity extends AppCompatActivity {
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            finish();
+            Anim.backOut(this);
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {

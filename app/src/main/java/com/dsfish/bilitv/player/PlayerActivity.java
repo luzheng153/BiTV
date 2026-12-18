@@ -25,10 +25,12 @@ import com.dsfish.bilitv.api.Http;
 import com.dsfish.bilitv.api.LiveDanmaku;
 import com.dsfish.bilitv.model.CardItem;
 import com.dsfish.bilitv.ui.OptionPanel;
+import com.dsfish.bilitv.util.Anim;
 import com.dsfish.bilitv.util.Async;
 import com.dsfish.bilitv.util.CdnSettings;
 import com.dsfish.bilitv.util.AspectSettings;
 import com.dsfish.bilitv.util.DmSettings;
+import com.dsfish.bilitv.util.PlaySettings;
 import com.dsfish.bilitv.util.Sp;
 import com.google.android.exoplayer2.C;
 import com.google.android.exoplayer2.DefaultLoadControl;
@@ -121,6 +123,15 @@ public class PlayerActivity extends AppCompatActivity {
     private LinearLayout nextItems;
     private TextView nextTitle;
     private TextView nextPageView;
+    private TextView nextHint;
+    /** 相关视频（右侧面板下半区；单 P 视频整个面板就是它） */
+    private final List<CardItem> relatedItems = new ArrayList<>();
+    private String relatedBvid = "";
+    private int relatedSeq = 0;
+    private boolean relatedLoading = false;
+    private boolean relatedError = false;
+    /** 相关视频区块里所有 View 的 tag（分 P 行用 Boolean.TRUE，不会冲突） */
+    private static final String RELATED_TAG = "related";
     /** 播放列表分页：一页 14 条，左右键整页翻 */
     private static final int PAGE_SIZE = 14;
     private int listPage = 0;
@@ -257,6 +268,7 @@ public class PlayerActivity extends AppCompatActivity {
         i.putExtra(EXTRA_TITLE, title);
         i.putExtra(EXTRA_MID, mid);
         c.startActivity(i);
+        Anim.open(c, Anim.NONE);
     }
 
     public static void startLive(Context c, long roomId, String title) {
@@ -265,6 +277,7 @@ public class PlayerActivity extends AppCompatActivity {
         i.putExtra(EXTRA_ROOM, roomId);
         i.putExtra(EXTRA_TITLE, title);
         c.startActivity(i);
+        Anim.open(c, Anim.NONE);
     }
 
     /** 番剧/影视：播放指定剧集 */
@@ -275,6 +288,7 @@ public class PlayerActivity extends AppCompatActivity {
         i.putExtra(EXTRA_EP, epId);
         i.putExtra(EXTRA_TITLE, title);
         c.startActivity(i);
+        Anim.open(c, Anim.NONE);
     }
 
     @Override
@@ -299,6 +313,7 @@ public class PlayerActivity extends AppCompatActivity {
         nextItems = findViewById(R.id.next_items);
         nextTitle = findViewById(R.id.next_title);
         nextPageView = findViewById(R.id.next_page);
+        nextHint = findViewById(R.id.next_hint);
         if (danmakuView != null) {
             danmakuView.applySettings(DmSettings.on(), DmSettings.sizeSp(),
                     DmSettings.alpha(), DmSettings.max());
@@ -323,7 +338,7 @@ public class PlayerActivity extends AppCompatActivity {
         upMid = getIntent().getLongExtra(EXTRA_MID, 0);
 
         // 解码方式：主页「设置」或播放菜单里改过就记住；没改过按构建默认
-        // （默认出 HEVC 版，-Pcodec=avc 出默认 AVC 版，与 BuildConfig.PREFER_HEVC 一致）
+        // （默认 AVC，-Pcodec=hevc 出默认 HEVC 版，与 BuildConfig.PREFER_HEVC 一致）
         String savedCodec = Sp.get(PREF_CODEC, "");
         if ("7".equals(savedCodec)) codecPref = 7;
         else if ("12".equals(savedCodec)) codecPref = 12;
@@ -692,7 +707,7 @@ public class PlayerActivity extends AppCompatActivity {
                 && player.getPlaybackState() != Player.STATE_ENDED;
     }
 
-    /** 右侧面板：播放列表（按 P）/ 接下来播放。数据只来自当前视频的 pages，不再混相关推荐 */
+    /** 右侧面板：播放列表（按 P）+ 相关视频。单 P 视频没有分 P 时整个面板就是相关视频 */
     private void showNextPanel(String titleText) {
         if (nextPanel == null) return;
         if (!MODE_VIDEO.equals(mode)) {
@@ -703,13 +718,26 @@ public class PlayerActivity extends AppCompatActivity {
             String unit = pagesIsSeason ? " 集（当前 第" + curPage + "集）" : " P（当前 P" + curPage + "）";
             titleText = (titleText == null ? "播放列表" : titleText)
                     + " · 共 " + pages.size() + unit;
+        } else {
+            // 单 P / 非分P 视频：面板显示相关视频
+            titleText = "接下来播放".equals(titleText) ? "接下来播放 · 相关视频" : "相关视频";
         }
         nextTitle.setText(titleText);
+        if (nextPageView != null) {
+            nextPageView.setVisibility(pages.size() > 1 ? View.VISIBLE : View.GONE);
+        }
+        if (nextHint != null) {
+            nextHint.setText(pages.size() > 1
+                    ? "上下键选集/相关视频 · 左右键翻页 · 菜单键关闭"
+                    : "上下键选择 · 确定播放 · 菜单键关闭");
+        }
         // 打开时定位到当前集所在页
         listPage = pages.size() > 1 ? (curPage - 1) / PAGE_SIZE : 0;
+        loadRelatedIfNeeded();
         fillNextRows();
+        // 播放页 / 直播页不加任何过渡动画：面板直接显示（保持原效果）
         nextPanel.setVisibility(View.VISIBLE);
-        // 焦点默认落在当前 P 上，方便就近选下一集
+        // 焦点默认落在当前 P 上（单 P 视频落在相关视频第一条），方便就近选下一集
         View focus = null;
         for (int i = 0; i < nextItems.getChildCount(); i++) {
             View v = nextItems.getChildAt(i);
@@ -718,7 +746,7 @@ public class PlayerActivity extends AppCompatActivity {
                 break;
             }
         }
-        if (focus == null && nextItems.getChildCount() > 0) focus = nextItems.getChildAt(0);
+        if (focus == null) focus = firstFocusableInNextItems();
         if (focus != null) focus.requestFocus();
     }
 
@@ -734,10 +762,17 @@ public class PlayerActivity extends AppCompatActivity {
         return pages.size() > 1 && curPage < pages.size();
     }
 
-    /** 播完自动切下一条：每秒刷一次标题，10 秒后执行 */
+    /** 播完自动切下一条：按用户设置的秒数倒计时（0 秒立即切换，关闭则只停在面板） */
     private void startAutoNext() {
         stopAutoNext();
-        autoNextLeft = 10;
+        int delay = PlaySettings.autoNextSec();
+        if (delay < 0) return;
+        if (delay == 0) {
+            // 用 post 而不是在 ExoPlayer 状态回调里直接 load，避开 stop() 的重入
+            handler.post(autoNextNow);
+            return;
+        }
+        autoNextLeft = delay;
         updateAutoNextTitle();
         handler.postDelayed(autoNextTick, 1000);
     }
@@ -745,7 +780,17 @@ public class PlayerActivity extends AppCompatActivity {
     private void stopAutoNext() {
         autoNextLeft = 0;
         handler.removeCallbacks(autoNextTick);
+        handler.removeCallbacks(autoNextNow);
     }
+
+    private final Runnable autoNextNow = new Runnable() {
+        @Override
+        public void run() {
+            if (destroyed || isFinishing()) return;
+            // v3.2.1：0 秒档不再要求面板可见 —— 播完直接切下一条，不闪面板
+            playNextInList();
+        }
+    };
 
     private void updateAutoNextTitle() {
         if (nextTitle == null || autoNextLeft <= 0) return;
@@ -794,18 +839,176 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void fillNextRows() {
         nextItems.removeAllViews();
-        // 播放列表只列分P；单集视频没有列表可列
+        // 多 P：先列分 P，下面再挂「相关视频」；单 P：直接列相关视频
         if (pages.size() > 1) {
             fillPageRows();
+            appendRelatedSection();
             return;
         }
+        if (nextPageView != null) nextPageView.setVisibility(View.GONE);
+        appendRelatedSection();
+    }
+
+    private View firstFocusableInNextItems() {
+        if (nextItems == null) return null;
+        for (int i = 0; i < nextItems.getChildCount(); i++) {
+            View v = nextItems.getChildAt(i);
+            if (v.isFocusable()) return v;
+        }
+        return null;
+    }
+
+    /** 拉当前视频的相关推荐（每个 bvid 只拉一次；失败可手动重试） */
+    private void loadRelatedIfNeeded() {
+        if (!MODE_VIDEO.equals(mode) || TextUtils.isEmpty(bvid)) return;
+        if (bvid.equals(relatedBvid)) return;
+        relatedBvid = bvid;
+        relatedItems.clear();
+        relatedError = false;
+        relatedLoading = true;
+        final int seq = ++relatedSeq;
+        final String want = bvid;
+        Async.go(new Async.Task<List<CardItem>>() {
+            @Override
+            public List<CardItem> run() throws Exception {
+                return BiliApi.related(want);
+            }
+        }, new Async.Callback<List<CardItem>>() {
+            @Override
+            public void onSuccess(List<CardItem> list) {
+                if (destroyed || isFinishing()) return;
+                if (seq != relatedSeq || !want.equals(relatedBvid)) return;
+                relatedLoading = false;
+                relatedItems.clear();
+                if (list != null) relatedItems.addAll(list);
+                if (nextPanel != null && nextPanel.getVisibility() == View.VISIBLE) {
+                    appendRelatedSection();
+                    focusRelatedIfNeeded();
+                }
+            }
+
+            @Override
+            public void onError(Exception e) {
+                if (destroyed || isFinishing()) return;
+                if (seq != relatedSeq || !want.equals(relatedBvid)) return;
+                relatedLoading = false;
+                relatedError = true;
+                if (nextPanel != null && nextPanel.getVisibility() == View.VISIBLE) {
+                    appendRelatedSection();
+                    focusRelatedIfNeeded();
+                }
+            }
+        });
+    }
+
+    /** 结果晚到时面板已开着但还没有可聚焦行（单 P 加载中）：把焦点交给第一条相关视频 */
+    private void focusRelatedIfNeeded() {
+        if (nextPanel == null || nextPanel.getVisibility() != View.VISIBLE) return;
+        if (nextItems.hasFocus()) return;
+        final View f = firstFocusableInNextItems();
+        if (f != null) f.post(new Runnable() {
+            @Override
+            public void run() {
+                if (nextPanel != null && nextPanel.getVisibility() == View.VISIBLE
+                        && !nextItems.hasFocus()) {
+                    f.requestFocus();
+                }
+            }
+        });
+    }
+
+    /** 只重建「相关视频」那一块（tag = RELATED_TAG），分 P 行与焦点不动 */
+    private void appendRelatedSection() {
+        if (nextItems == null) return;
+        for (int i = nextItems.getChildCount() - 1; i >= 0; i--) {
+            View v = nextItems.getChildAt(i);
+            if (RELATED_TAG.equals(v.getTag())) nextItems.removeViewAt(i);
+        }
+        boolean pagesAbove = pages.size() > 1;
+        if (relatedLoading && relatedItems.isEmpty()) {
+            nextItems.addView(relatedNote(pagesAbove ? "相关视频 · 加载中…" : "正在加载相关视频…"));
+            return;
+        }
+        if (relatedError && relatedItems.isEmpty()) {
+            TextView retry = relatedNote("相关视频加载失败 · 按确定重试");
+            retry.setFocusable(true);
+            retry.setFocusableInTouchMode(true);
+            retry.setBackgroundResource(R.drawable.bg_playlist_row);
+            retry.setPadding(dp(14), dp(11), dp(14), dp(11));
+            retry.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    relatedBvid = "";
+                    relatedError = false;
+                    relatedItems.clear();
+                    loadRelatedIfNeeded();
+                    appendRelatedSection();
+                }
+            });
+            nextItems.addView(retry);
+            return;
+        }
+        if (relatedItems.isEmpty()) {
+            nextItems.addView(relatedNote(bvid != null && bvid.equals(relatedBvid)
+                    ? "没有相关视频" : "相关视频未加载"));
+            return;
+        }
+        if (pagesAbove) nextItems.addView(relatedNote("相关视频"));
+        for (int i = 0; i < relatedItems.size(); i++) {
+            final CardItem c = relatedItems.get(i);
+            if (c == null || TextUtils.isEmpty(c.bvid)) continue;
+            TextView row = new TextView(this);
+            row.setTag(RELATED_TAG);
+            android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+            sb.append(TextUtils.isEmpty(c.title) ? c.bvid : c.title);
+            StringBuilder meta = new StringBuilder();
+            if (!TextUtils.isEmpty(c.author)) meta.append(c.author);
+            if (!TextUtils.isEmpty(c.badge)) {
+                if (meta.length() > 0) meta.append(" · ");
+                meta.append(c.badge);
+            }
+            if (meta.length() > 0) {
+                int st = sb.length();
+                sb.append("\n").append(meta);
+                sb.setSpan(new android.text.style.ForegroundColorSpan(0xFFAAAAAA),
+                        st, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new android.text.style.AbsoluteSizeSpan(dp(12)),
+                        st, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            row.setText(sb);
+            row.setTextSize(15);
+            row.setTextColor(0xFFFFFFFF);
+            row.setMaxLines(3);
+            row.setEllipsize(TextUtils.TruncateAt.END);
+            row.setPadding(dp(14), dp(11), dp(14), dp(11));
+            row.setBackgroundResource(R.drawable.bg_playlist_row);
+            row.setFocusable(true);
+            row.setFocusableInTouchMode(true);
+            row.setId(View.generateViewId());
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    playVideo(c.bvid, c.title);
+                    if (c.mid > 0) upMid = c.mid;       // 换视频后 UP 主也跟着换
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(2);
+            nextItems.addView(row, lp);
+        }
+    }
+
+    /** 相关视频区的说明 / 加载中 / 失败提示行（不可聚焦，除重试时由调用方打开） */
+    private TextView relatedNote(String text) {
         TextView tv = new TextView(this);
-        tv.setText(pages.isEmpty() ? "这个视频没有播放列表" : "这是单集视频，没有分 P");
-        tv.setTextSize(16);
-        tv.setTextColor(0x88FFFFFF);
-        tv.setPadding(dp(12), dp(14), dp(12), dp(14));
+        tv.setTag(RELATED_TAG);
+        tv.setText(text);
+        tv.setTextSize(14);
+        tv.setTextColor(0xFFFF9EC4);
+        tv.setPadding(dp(12), dp(12), dp(12), dp(6));
         tv.setFocusable(false);
-        nextItems.addView(tv);
+        return tv;
     }
 
     /** 分P 列表：只渲染当前页（PAGE_SIZE 条），左右键整页翻 */
@@ -814,6 +1017,7 @@ public class PlayerActivity extends AppCompatActivity {
         final int from = listPage * PAGE_SIZE;
         final int to = Math.min(total, from + PAGE_SIZE);
         if (nextPageView != null) {
+            nextPageView.setVisibility(View.VISIBLE);
             int pageCount = Math.max(1, (total + PAGE_SIZE - 1) / PAGE_SIZE);
             nextPageView.setText("第 " + (listPage + 1) + " / " + pageCount + " 页"
                     + " · " + (from + 1) + "-" + to + " / " + total + " 集"
@@ -866,12 +1070,11 @@ public class PlayerActivity extends AppCompatActivity {
             nextItems.addView(row, lp);
             if (cur) curRow = row;
         }
-        // 上下焦点不越出本页
+        // 上下焦点不越出本页顶部；末格 ↓ 留给焦点系统（下面还接着「相关视频」）
         int n = nextItems.getChildCount();
         for (int i = 0; i < n; i++) {
             View v = nextItems.getChildAt(i);
             if (i == 0) v.setNextFocusUpId(v.getId());
-            if (i == n - 1) v.setNextFocusDownId(v.getId());
         }
         if (nextScroll != null) nextScroll.scrollTo(0, 0);
         final View focus = curRow != null ? curRow : (n > 0 ? nextItems.getChildAt(0) : null);
@@ -963,6 +1166,13 @@ public class PlayerActivity extends AppCompatActivity {
         pagesBvid = "";
         pagesIsSeason = false;
         curPage = 1;
+        // 换了视频：相关视频缓存的 bvid 对不上，清掉重拉；UP 主 mid 也清掉按新 bvid 再查
+        relatedBvid = "";
+        relatedItems.clear();
+        relatedSeq++;
+        relatedLoading = false;
+        relatedError = false;
+        upMid = 0;
         stopAutoNext();
         if (danmakuView != null) danmakuView.clear();
         if (infoText != null) infoText.setVisibility(View.GONE);
@@ -1112,9 +1322,16 @@ public class PlayerActivity extends AppCompatActivity {
                         reportProgress();
                         stopHistoryReport();
                         if (MODE_VIDEO.equals(mode)) {
-                            showNextPanel("接下来播放");
-                            if (hasNextItem() && Sp.getBool("auto_next", true)) {
-                                startAutoNext();   // 10 秒后自动切下一条（设置里可关）
+                            int autoSec = PlaySettings.autoNextSec();
+                            if (hasNextItem() && autoSec == 0) {
+                                // v3.2.1：0 秒档 = 播完立刻切下一条，不铺面板（以前会闪一帧面板）
+                                // 用 post 而不是在 ExoPlayer 状态回调里直接 load，避开 stop() 的重入
+                                handler.post(autoNextNow);
+                            } else {
+                                showNextPanel("接下来播放");
+                                if (hasNextItem() && autoSec > 0) {
+                                    startAutoNext();   // 按设置延迟自动切下一条（关闭则只停在面板）
+                                }
                             }
                         }
                     }
@@ -1463,6 +1680,8 @@ public class PlayerActivity extends AppCompatActivity {
         final int wantCodec = reloadCodecOverride != 0 ? reloadCodecOverride : codecPref;
         // 后台线程只读快照，避免和主线程上的 retryLive 并发改 liveTried
         final java.util.Set<String> liveTriedSnapshot = new java.util.HashSet<>(liveTried);
+        // 杜比音效关闭时，首次取流就直接让接口返回 AAC，避免先拿杜比轨再丢弃重取一遍
+        final boolean wantDolby = Sp.getBool("dolby_on", false) && !noDolby;
 
         Async.go(new Async.Task<Res>() {
             @Override
@@ -1500,7 +1719,7 @@ public class PlayerActivity extends AppCompatActivity {
                 }
                 if (MODE_PGC.equals(mode)) {
                     if (epId <= 0) throw new Exception("缺少剧集信息");
-                    BiliApi.PgcUrl p = BiliApi.pgcUrl(epId, qn, !noDolby, wantCodec);
+                    BiliApi.PgcUrl p = BiliApi.pgcUrl(epId, qn, wantDolby, wantCodec);
                     // 优先 DASH（1080P 高码率只有 DASH 通道有），MP4 仅兜底
                     r.vUrl = p.videoUrl;
                     r.aUrl = p.audioUrl;
@@ -1520,7 +1739,7 @@ public class PlayerActivity extends AppCompatActivity {
                 BiliApi.VideoInfo vi = BiliApi.videoInfo(bvid);
                 // 播放分P 时 cid 已经指定，别再退回第一 P
                 long c = cid > 0 ? cid : vi.cid;
-                BiliApi.VideoUrl v = BiliApi.videoUrl(bvid, c, qn, !noDolby, wantCodec);
+                BiliApi.VideoUrl v = BiliApi.videoUrl(bvid, c, qn, wantDolby, wantCodec);
                 r.pages = vi.pages;
                 r.title = vi.title;
                 r.aid = vi.aid;
@@ -1587,13 +1806,14 @@ public class PlayerActivity extends AppCompatActivity {
                     // 保持到页面销毁（或用户主动改设置，见 applySettings），否则重连一次又拿 HEVC
                 }
                 if (!isLive) {
-                    // 杜比开关（关掉时只用 AAC）：取流时多要那条杜比轨，只为「起播失败自动退 AAC」
-                    // 的重试还能拿到 AAC；开关在这里筛（关掉的就按「杜比失败」再取一次流，这次不再要杜比）
-                    if ("DOLBY".equals(result.audioCodec) && !Sp.getBool("dolby_on", true)) {
+                    // 杜比兜底（v3.2.0 起取流阶段就按 dolby_on 选轨了，正常路径不会走到这里）：
+                    // 万一拿到 DOLBY 轨但开关是关的，置 noDolby 后重取一次 AAC。
+                    // v3.2.1：条件补 !noDolby —— 以前缺这一条，若重取后服务端仍回 DOLBY 会无限重取
+                    if (!noDolby && "DOLBY".equals(result.audioCodec)
+                            && !Sp.getBool("dolby_on", false)) {
                         noDolby = true;
                         result.audioCodec = "AAC";
                         result.aUrl = "";
-                        lastRes = result;
                         load(false);
                         return;
                     }
@@ -1749,34 +1969,6 @@ public class PlayerActivity extends AppCompatActivity {
         }
         // 定位到当前实际档位
         qnIndex = Math.max(0, videoQns.indexOf(currentVideoQn));
-    }
-
-    /** 旧逻辑保留：列表为空时才去拉一次 */
-    private void refreshVideoQnList() {
-        if (!videoQns.isEmpty()) return;
-        Async.go(new Async.Task<List<Integer>>() {
-            @Override
-            public List<Integer> run() throws Exception {
-                if (MODE_PGC.equals(mode)) {
-                    return BiliApi.pgcUrl(epId, DEFAULT_VIDEO_QN).accept;
-                }
-                long c = BiliApi.videoCid(bvid);
-                BiliApi.VideoUrl v = BiliApi.videoUrl(bvid, c, DEFAULT_VIDEO_QN);
-                return v.accept;
-            }
-        }, new Async.Callback<List<Integer>>() {
-            @Override
-            public void onSuccess(List<Integer> accept) {
-                if (destroyed || isFinishing()) return;
-                applyQnList(accept);
-            }
-
-            @Override
-            public void onError(Exception e) {
-                if (destroyed || isFinishing()) return;
-                applyQnList(null);
-            }
-        });
     }
 
     private void showInfo(String s) {
@@ -2055,7 +2247,12 @@ public class PlayerActivity extends AppCompatActivity {
         // 列表面板开着时，方向键和确定键都交给焦点系统，
         // 不要触发快进快退、暂停和 UP 主空间
         if (nextPanel != null && nextPanel.getVisibility() == View.VISIBLE) {
-            // 左右键：整页翻；上下键和确定键交给焦点系统
+            // 左右键：整页翻；上下键和确定键交给焦点系统。
+            // 焦点已经落在「相关视频」行上时左右键不翻分P页，避免把正在选的相关视频顶掉
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                View f = getCurrentFocus();
+                if (f != null && RELATED_TAG.equals(f.getTag())) return true;
+            }
             if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                 turnListPage(false);
                 return true;
@@ -2167,6 +2364,7 @@ public class PlayerActivity extends AppCompatActivity {
                 long now = android.os.SystemClock.elapsedRealtime();
                 if (now - lastBackAt <= 2000) {
                     finish();
+                    Anim.close(this, Anim.NONE);
                     return true;
                 }
                 lastBackAt = now;
@@ -2294,6 +2492,12 @@ public class PlayerActivity extends AppCompatActivity {
                 panel.requestFirstFocus();
             }
         });
+        // 播放 / 直播界面零动画：不设窗口动画（默认 AppCompat 弹窗会带缩放淡入淡出）
+        if (dialog.getWindow() != null) {
+            android.view.WindowManager.LayoutParams dlp = dialog.getWindow().getAttributes();
+            dlp.windowAnimations = 0;
+            dialog.getWindow().setAttributes(dlp);
+        }
         dialog.show();
     }
 
@@ -2406,6 +2610,7 @@ public class PlayerActivity extends AppCompatActivity {
     protected void onPause() {
         super.onPause();
         foreground = false;
+        stopAutoNext();
         // 触摸手势的延时任务（单击判定 / 长按判定）别在后台偷偷放出来
         cancelSingleTap();
         cancelLongPress();
@@ -2484,6 +2689,9 @@ public class PlayerActivity extends AppCompatActivity {
         stopDmLoop();
         stopLiveDanmaku();
         handler.removeCallbacksAndMessages(null);
+        // v3.2.1：这两条队列以前漏清 —— 页面销毁后 tapRunnable / historyTick 仍可能触发
+        if (touchHandler != null) touchHandler.removeCallbacksAndMessages(null);
+        historyHandler.removeCallbacksAndMessages(null);
         if (player != null) {
             player.release();
             player = null;

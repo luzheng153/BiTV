@@ -1,0 +1,14 @@
+# 构建产物
+build/
+.gradle/
+app/build/
+*.apk
+*.aab
+
+# IDE
+.idea/
+*.iml
+local.properties
+
+# 临时截图
+*.png.tmp

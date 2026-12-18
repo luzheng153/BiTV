@@ -22,6 +22,7 @@ import com.dsfish.bilitv.api.BiliApi;
 import com.dsfish.bilitv.api.Http;
 import com.dsfish.bilitv.model.CardItem;
 import com.dsfish.bilitv.player.PlayerActivity;
+import com.dsfish.bilitv.util.Anim;
 import com.dsfish.bilitv.util.Async;
 import com.dsfish.bilitv.util.Sp;
 
@@ -64,6 +65,7 @@ public class SpaceActivity extends AppCompatActivity {
         i.putExtra(EXTRA_MID, mid);
         i.putExtra(EXTRA_NAME, name);
         c.startActivity(i);
+        Anim.open(c, Anim.PAGE_IN);
     }
 
     @Override
@@ -92,7 +94,7 @@ public class SpaceActivity extends AppCompatActivity {
         btnBack.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                finish();
+                Anim.backOut(SpaceActivity.this);
             }
         });
         btnBack.setOnFocusChangeListener(new FocusEffect());
@@ -147,6 +149,7 @@ public class SpaceActivity extends AppCompatActivity {
         }, new Async.Callback<BiliApi.Up>() {
             @Override
             public void onSuccess(BiliApi.Up up) {
+                if (isFinishing() || isDestroyed()) return;
                 if (!TextUtils.isEmpty(up.name)) nameText.setText(up.name);
                 if (!TextUtils.isEmpty(up.sign)) {
                     signText.setText(up.sign);
@@ -186,6 +189,7 @@ public class SpaceActivity extends AppCompatActivity {
         }, new Async.Callback<BiliApi.UpLive>() {
             @Override
             public void onSuccess(final BiliApi.UpLive live) {
+                if (isFinishing() || isDestroyed()) return;
                 if (live == null || !live.living || live.roomId <= 0) return;
                 liveRoomId = live.roomId;
                 liveTitle = TextUtils.isEmpty(live.title) ? "直播间" : live.title;
@@ -211,6 +215,13 @@ public class SpaceActivity extends AppCompatActivity {
 
     private void loadMore() {
         if (loading || !hasMore) return;
+        // 投稿列表接口对未登录游客返回 HTTP 412（SpaceActivity 的说明也写明了需要登录），
+        // 这里直接给明确提示，不再把原始 412 文案甩到空态页上
+        if (!Sp.isLogin()) {
+            firstLoad = false;
+            if (adapter.getItemCount() == 0) showEmpty("投稿列表需要登录");
+            return;
+        }
         loading = true;
         if (firstLoad) showEmpty(getString(R.string.loading));
 
@@ -223,6 +234,7 @@ public class SpaceActivity extends AppCompatActivity {
         }, new Async.Callback<BiliApi.Page>() {
             @Override
             public void onSuccess(BiliApi.Page page) {
+                if (isFinishing() || isDestroyed()) return;
                 loading = false;
                 firstLoad = false;
                 if (page.items.isEmpty() && adapter.getItemCount() == 0) {
@@ -240,6 +252,7 @@ public class SpaceActivity extends AppCompatActivity {
 
             @Override
             public void onError(Exception e) {
+                if (isFinishing() || isDestroyed()) return;
                 loading = false;
                 firstLoad = false;
                 String msg = e.getMessage() == null ? e.toString() : e.getMessage();
@@ -297,7 +310,7 @@ public class SpaceActivity extends AppCompatActivity {
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            finish();
+            Anim.backOut(this);
             return true;
         }
         return super.onKeyDown(keyCode, event);

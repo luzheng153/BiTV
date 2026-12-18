@@ -7,6 +7,9 @@
 
 | 版本 | versionCode | 日期 | 一句话 |
 |---|---|---|---|
+| v3.2.1 | 30 | 2026-12-18 | 界面过渡动画（子页面滑入滑出 / 弹窗淡入），播放与直播界面保持零动画（进出无过渡、设置弹窗无动画、右侧播放列表 / 相关视频面板即时显隐）；审查修复：排行榜/热门/搜索页从设置/头像按 ↓、账号菜单遥控器可选、0 秒连播不再闪面板、杜比兜底加重入保护等 |
+| v3.2.0 | 29 | 2026-12-18 | Tab「关注直播」改名「关注开播」；播放列表自动播放支持关闭 / 0 / 2 / 5 / 10 秒延迟；App 默认 AVC 解码、默认关闭杜比音效 |
+| v3.1.0 | 28 | 2026-12-17 | 新增免登录 1080P 开关（照 PiliPlus try_look，默认关/登录禁用）、播放页右侧面板增加相关视频（单 P 直接显示 / 多 P 列在分 P 下方），并修复未登录进 UP 主空间显示 HTTP 412 等评审问题 |
 | v3.0.2 | 27 | 2026-12-17 | 修推荐页连按 ↓ 时视频卡片「往上回弹一格 / 小跳」：翻页后锚点扣掉 padding+上边距不再下沉；跨页需滚动时改平滑滚动接力聚焦，不再瞬跳整行 |
 | v3.0.1 | 26 | 2026-12-16 | 焦点落到第三行卡片时列表只往上挪一点点，露全被屏幕下沿裁掉的底部粉色光圈（约 12px，不再整屏上跳）；光圈样式保持 3.0 不变 |
 | v3.0 | 25 | 2026-12-15 | 直播页菜单交互重做：焦点在二级/三级菜单移动不再刷列表（按确定才切），切分区只改样式不重建行，菜单行预滚一格让焦点距边缘永远差一个 tab |
@@ -34,6 +37,102 @@
 | v1.2 | 3 | 2026-12-13 | 首个带版本号的版本，设置改分级菜单 |
 
 ---
+
+## v3.2.1 — 2026-12-18
+
+> 界面过渡动画（播放与直播界面零动画）+ 全量源码审查修复。`versionCode 30`，`versionName 3.2.1`。不改 UI 设计、不改焦点语义、不改弹幕描边。
+
+**1. 过渡动画（新增 `util/Anim.java` + `res/anim/`）**
+
+- 页面切换：子页面（搜索输入 / 登录 / UP 主空间 / 收藏夹 / 剧集详情）右侧滑入 + 淡入，返回时反向滑出；MainActivity 作为启动页不加进场动画。全部走 `overridePendingTransition`（SDK 23 可用），出问题把 `Anim.ENABLED` 置 false 即可整体关闭。
+- **播放与直播界面不做任何过渡动画**：`PlayerActivity` 的 `startVideo / startLive / startPgc` 统一 `Anim.open(c, Anim.NONE)`（`overridePendingTransition(0, 0)`），双击返回退出也用 `Anim.close(this, Anim.NONE)`；菜单键「播放设置」弹窗不设窗口动画。
+- **播放页右侧「播放列表 / 相关视频」面板即时显隐**：`showNextPanel()` / `hideNextPanel()` 直接 `setVisibility(VISIBLE / GONE)`，无滑入滑出；焦点立刻落到第一条，关闭立刻还焦点给视频。只保留 0 秒连播不铺面板的修复。
+- 弹窗：一级设置、二级设置面板、账号菜单统一加 `R.style.DialogAnim`（淡入 + 轻微上移 140ms，退出淡出 120ms），不改原有焦点重试逻辑。
+- `Anim.java` 只保留 `PAGE_IN / PAGE_OUT / NONE` 三种类型，`res/anim/` 6 个 xml（`page_in_enter/exit`、`page_out_enter/exit`、`dialog_in/out`）；播放页原有加载圈等运行时动画保持原样。
+
+**2. 源码审查修复**
+
+- **顶栏 ↓ 焦点路由**：排行榜 / 热门 / 搜索页原来只有 Tab 标签响应 ↓，焦点在「设置」或头像上按 ↓ 无反应；现与直播页一致改用 `inTopBar()`（删掉不再使用的 `isTopTab()`）。
+- **账号菜单遥控器可操作**：点头像弹出的「退出登录 / 取消」原来是 `AlertDialog.setItems`，盒子上 ListView 拿不到行焦点；改用 `OptionPanel` 两行（同二级设置面板），上下键可移到行与底部「取消」按钮。
+- **0 秒自动连播不再闪面板**：设置自动播放为 0 秒时，播完直接 `post` 切下一条，不再先铺一帧「接下来播放」面板。
+- **杜比兜底加重入保护**：`load()` 里兜底分支条件补 `!noDolby`，且去掉会被随后 `load()` 清掉的无效 `lastRes` 赋值，避免异常情况下无限重取。
+- **`onDestroy` 补清队列**：`touchHandler` / `historyHandler` 的回调一并移除（此前只清主 `handler`）。
+- **删除死代码**：`PlayerActivity.refreshVideoQnList()`（无调用点，还在用旧的 3 参 `videoUrl`）。
+- **其他**：`renderRankTabs()` 删掉一行立刻被覆盖的 `FocusEffect` 监听；`updateUser()` 加 60 秒节流（退出登录后重置）；`switchTab()` 复用同一个 `GridLayoutManager` 不再每次切 Tab 都 new，并显式 `scrollToPosition(0)` 保证换 Tab 回到顶部。
+- **源码包修复**：v3.1.0 / v3.2.0 的源码 zip 漏了 `app/build.gradle`（v3.0.2 还正常，打包过滤误伤），导致解压后无法直接编译；v3.2.1 包已补回 `app/build.gradle` 与 README 引用的 `交接文档-2.8.md`，共 81 个条目，解压即可 `gradle assembleDebug`。
+
+**真机验证（小米盒子4 / Android 6.0.1，ADB）**
+
+- 安装后 `dumpsys package`：`versionCode=30 versionName=3.2.1`；设置弹窗标题显示「BiTV v3.2.1」。
+- 排行榜页焦点在「设置」按 ↓ → 落到分类行「全站」；账号菜单上下键：退出登录 → 取消 → 底部取消按钮 → ↑ 回退出登录。
+- 设置一级 → 播放二级 → 返回：焦点回到「播放」这一项。
+- 播放页 ↓ 打开相关视频面板（即时显示、焦点在第一条相关视频）→ 返回立即关闭 → 菜单键「播放设置」弹窗正常 → 双击返回退出回主页、焦点回到原卡片；全程无异常日志。
+- 搜索输入页进出正常；热门页下滚后切回推荐，列表从顶部开始。
+- 播放日志 `actual qn=112 name=1080P 高码率 codec=AVC/H.264 audio=AAC`，默认 AVC / AAC 不变。
+
+## v3.2.0 — 2026-12-18
+
+> 关注 Tab 改名、播放列表自动播放可选延迟、默认 AVC / 关闭杜比，并全量复查源码。`versionCode 29`，`versionName 3.2.0`。
+
+**1. 关注 Tab 改名**
+
+- 顶栏「关注直播」改为「关注开播」，登录提示与接口异常文案同步更新；顺序、焦点与一次性拉完去重逻辑不变。
+
+**2. 播放列表自动播放可选延迟**
+
+- 设置 → 播放 →「播放列表自动播放」由「开启 / 关闭」改为 5 个选项：`关闭`、`0 秒（播完立即切换）`、`2 秒`、`5 秒`、`10 秒`。
+- 新增偏好键 `auto_next_sec`；旧版 `auto_next` 布尔值自动迁移（原开启按 10 秒，原关闭保持关闭）。
+- 倒计时中按返回可取消；0 秒用 `handler.post` 排队再切下一 P，避免在 ExoPlayer 状态回调里直接重载造成重入；暂停 / 退后台时取消倒计时。
+
+**3. 默认值调整**
+
+- 默认解码改为 **AVC**：Gradle 默认 `codec=avc`（`BuildConfig.PREFER_HEVC=false`），设置面板 AVC 标为默认（带 `-Pcodec=hevc` 构建才默认 HEVC）；播放菜单 / 主页设置仍可手动切换。
+- 杜比音效默认改为 **关闭**：`dolby_on` 未设置时按 false 处理；关闭时取流阶段直接向接口要 AAC，不再先取杜比轨再丢弃重取，起播少一次请求；设置里仍可手动开启，起播失败自动退回 AAC 的逻辑保留。
+
+**源码复查修复**
+
+- 设置页默认标记与代码默认值对齐（AVC、杜比关闭）。
+- 0 秒自动切换原先在 ExoPlayer 状态回调里直接重载，存在重入风险；改为 `handler.post` 排队执行，退出 / 切后台时同步取消倒计时。
+
+**真机验证（小米盒子4 / Android 6.0.1）**
+
+- 首页 Tab 显示「关注开播」。
+- 清空对应偏好模拟全新安装：设置 → 播放 默认选中 AVC；自动播放默认 10 秒；已登录时免登录1080P保持固定关闭；设置 → 杜比音效 默认选中关闭。
+- 播放测试视频日志：`dash track ... avc1.640032`、`codec=AVC audio=AAC`，确认默认 AVC / AAC 生效。
+
+## v3.1.0 — 2026-12-17
+
+> 免登录 1080P、相关视频模块 + 全量源码评审修复；弹幕描边保持 3.0.2 原效果不变。`versionCode 28`，`versionName 3.1.0`。
+
+**1. 免登录查看 1080P 视频（参考 PiliPlus `p1080` / `tryLook`）**
+
+- 新增 `PlaySettings`：偏好键 `p1080_try_look`，默认关闭；实际生效条件为「未登录 且 用户开启」。
+- `BiliApi.videoUrl()` 的 DASH 与兜底 MP4、`cdnSpeedSample()`、`pgcUrl()` 原本无条件带 `try_look=1`，现改为只在 `PlaySettings.tryLook1080()` 时附带。
+- 照 PiliPlus 补齐 WBI playurl 参数（`gaia_source` / `isGaiaAvoided` / `web_location` / `dm_img_*` 等）：实测缺这些参数时 WBI `/x/player/wbi/playurl` 不认 `try_look`，游客请求 qn=116 仍只回 480P（id=32）；补齐后游客开开关可实际拿到 1080P（id=80）。
+- 设置 → 播放 新增「免登录查看1080P视频」：未登录可选「开启 / 关闭（默认）」；已登录整组锁定为「关闭（已登录账号，禁止开启）」，保存时也做 `!Sp.isLogin()` 兜底。
+- 登录成功（`LoginActivity`）与主界面 `onResume` 都会调用 `PlaySettings.forceOff()`，保证已登录账号下该开关被强制清掉、不可开启。
+
+**2. 弹幕描边保持原样**
+
+- `DanmakuView` 恢复为 3.0.2 的原始描边参数与绘制方式，不改变现有弹幕观感。
+
+**3. 播放页右侧面板增加「相关视频」模块**
+
+- 下键右侧面板统一为「分 P + 相关视频」：单 P 视频面板直接显示相关视频（取代原「这是单集视频，没有分 P」提示）；多 P / 合集视频在分 P 列表下方追加「相关视频」区，上下键可滚下去，选中确定直接在播放器内切换视频。
+- 相关视频按 bvid 懒加载并缓存，失败显示「按确定重试」；点击后 `playVideo` 同时把 `upMid` 更新成新视频 UP 主；左右键在相关视频行上不再误翻分 P 页；播完弹出的「接下来播放」单 P 也展示相关视频。
+- 面板底部提示动态切换：多 P 为「上下键选集/相关视频 · 左右键翻页 · 菜单键关闭」，单 P 为「上下键选择 · 确定播放 · 菜单键关闭」。
+
+**4. 源码评审顺手修复**
+
+- `SpaceActivity`：未登录时投稿接口会返回 HTTP 412，先前直接把原始错误显示在空态页；现在未登录直接提示「投稿列表需要登录」。
+- `PlayerActivity.playVideo()`：切换相关视频时重置 `upMid`，不再沿用上一个视频的 UP 主信息。
+- 设置一级菜单文案更新为「播放（解码 / CDN / 连播 / 1080P）」。
+
+**真机验证（小米盒子4 / Android 6.0.1，ADB）**
+
+- 已登录态：设置里该选项固定显示「关闭（已登录账号，禁止开启）」；即使预置偏好为 true，启动后也会被强制清掉。
+- 游客态：默认关时实际取流 `qn=32`（480P）；手动开启后实际取流 `qn=80`（1080P，`accept=[80,64,32,16]`）。
+- 单 P / 多 P（BV1ys411472E）下键面板均能显示相关视频并点击切换播放；弹幕描边与 3.0.2 原效果一致。
 
 ## v3.0.2 — 2026-12-17
 
@@ -629,3 +728,12 @@
 3. `adb install -r app/build/outputs/apk/debug/app-debug.apk`，装完 `dumpsys package com.dsfish.bilitv | findstr version` 核对。
 4. GitHub 建 Release，tag 用 `v1.8` 这种格式，把 `BiTV.apk` 传成 Release 附件。
 5. 本文件顶部补一节，并把版本对照表加一行。
+
+## 复查补丁（2026-12-18 · 播放/直播界面彻底零动画）
+
+- `PlayerActivity.showSettingsDialog()`：在 `dialog.show()` 前把窗口 `windowAnimations` 置 0 —— AppCompat `AlertDialog` 默认带缩放 + 淡入淡出动画，去掉后播放页菜单键「播放设置」弹窗本身就是即时显隐，不再借系统默认动画。
+- `MainActivity` 菜单键循环切 Tab 时跳过设置里被隐藏的「收藏」Tab（以前会切到 GONE 的 Tab、焦点落空）。
+- `MainActivity.onDestroy()` 补调 `cancelMenuSelect()`，撤掉还没执行的菜单延迟选中任务。
+- `LoginActivity`：登录成功后延迟 800ms 的返回回调加 `isFinishing/isDestroyed` 守卫，`onDestroy` 清空 handler 消息。
+- `FavActivity / SpaceActivity / SeasonActivity`：异步回调加 `isFinishing() || isDestroyed()` 守卫，页面退出后迟到的结果不再碰视图。
+- 复查结论：播放页 / 直播页内仅保留原有 `LoadingCircle` 加载指示（功能性，不是过渡动画）；右侧播放列表 / 相关视频面板、播放设置弹窗、进出场全部零动画。

@@ -17,6 +17,12 @@
         <item name="android:focusableInTouchMode">false</item>
         <item name="android:background">@drawable/bg_tab</item>
     </style>
+    <!-- v3.2.1：弹窗进出场动画（在 dialog.show() 前 getWindow().setWindowAnimations 使用） -->
+    <style name="DialogAnim" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/dialog_in</item>
+        <item name="android:windowExitAnimation">@anim/dialog_out</item>
+    </style>
+
     <!-- 搜索结果二级菜单（视频/直播/用户/番剧/影视） -->
     <style name="SubTabText">
         <item name="android:layout_width">wrap_content</item>

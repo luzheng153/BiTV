@@ -16,6 +16,7 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.dsfish.bilitv.R;
+import com.dsfish.bilitv.util.Anim;
 import com.dsfish.bilitv.util.Sp;
 
 import java.util.ArrayList;
@@ -65,7 +66,7 @@ public class SearchActivity extends AppCompatActivity {
         btnCancel.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                finish();
+                Anim.backOut(SearchActivity.this);
             }
         });
 
@@ -260,7 +261,7 @@ public class SearchActivity extends AppCompatActivity {
         Intent i = new Intent();
         i.putExtra(EXTRA_KEYWORD, kw);
         setResult(RESULT_OK, i);
-        finish();
+        Anim.backOut(this);
     }
 
     /**
@@ -291,7 +292,7 @@ public class SearchActivity extends AppCompatActivity {
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            finish();
+            Anim.backOut(this);
             return true;
         }
         // 输入框未聚焦在键盘时，按回车直接提交

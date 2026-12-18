@@ -24,17 +24,19 @@ import com.dsfish.bilitv.api.BiliApi;
 import com.dsfish.bilitv.api.Http;
 import com.dsfish.bilitv.model.CardItem;
 import com.dsfish.bilitv.player.PlayerActivity;
+import com.dsfish.bilitv.util.Anim;
 import com.dsfish.bilitv.util.Async;
 import com.dsfish.bilitv.util.CacheCleaner;
 import com.dsfish.bilitv.util.CdnSettings;
 import com.dsfish.bilitv.util.DmSettings;
+import com.dsfish.bilitv.util.PlaySettings;
 import com.dsfish.bilitv.util.RecommendSettings;
 import com.dsfish.bilitv.util.Sp;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** 主界面：推荐 / 热门 / 排行榜 / 直播 / 关注直播 / 番剧 / 影视 / 动态 / 搜索 / 历史，遥控器方向键导航 */
+/** 主界面：推荐 / 热门 / 排行榜 / 直播 / 关注开播 / 番剧 / 影视 / 动态 / 搜索 / 历史，遥控器方向键导航 */
 public class MainActivity extends AppCompatActivity {
 
     private static final int TAB_RCMD = 0;
@@ -163,7 +165,7 @@ public class MainActivity extends AppCompatActivity {
     /**
      * Tab 栏的**显示顺序**（和 activity_main.xml 里的 TextView 顺序一一对应）。
      * 实际功能仍用上面的 TAB_* 常量，这样调整位置不用动接口逻辑。
-     * 顺序：搜索 / 推荐 / 动态 / 关注直播 / 直播 / 历史 / 收藏 / 热门 / 排行榜 / 番剧 / 影视
+     * 顺序：搜索 / 推荐 / 动态 / 关注开播 / 直播 / 历史 / 收藏 / 热门 / 排行榜 / 番剧 / 影视
      * （v2.6.1：删掉「分区」Tab；「番剧」从影视二级菜单提成独立 Tab，影视不再带二级菜单）
      */
     private static final int[] TAB_IDS = {
@@ -281,7 +283,7 @@ public class MainActivity extends AppCompatActivity {
         if (TextUtils.isEmpty(mark)) return;
         Sp.putSync("playing", "");
         android.util.Log.w("BiliTV", "last play did not finish: " + mark);
-        // 偏好没落过盘的按构建默认算（默认 HEVC）；以前只认显式 "12"，首次安装/没改过设置的用户崩了也不会降级
+        // 偏好没落过盘的按构建默认算（默认 AVC）；只有明确选了 HEVC 时异常退出才需要降级
         if (prefCodec() == 12) {
             Sp.put("codec_pref", "7");
             android.widget.Toast.makeText(this, "上次播放异常退出，已自动切换到 AVC 解码",
@@ -289,7 +291,7 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /** 用户偏好编码：7 = AVC，12 = HEVC；没设置过按构建默认（默认 HEVC 版 / -Pcodec=avc 出 AVC 版） */
+    /** 用户偏好编码：7 = AVC，12 = HEVC；没设置过按构建默认（默认 AVC 版 / -Pcodec=hevc 出 HEVC 版） */
     private int prefCodec() {
         String saved = Sp.get("codec_pref", "");
         if ("7".equals(saved)) return 7;
@@ -552,6 +554,8 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        // 已登录账号禁止开启「免登录查看1080P视频」：登录态不管从哪进来，回来都强制关掉
+        if (Sp.isLogin()) PlaySettings.forceOff();
         if (focusRcmdOnResume) {
             focusRcmdOnResume = false;
             recycler.postDelayed(new Runnable() {
@@ -649,6 +653,7 @@ public class MainActivity extends AppCompatActivity {
         Intent i = new Intent(this, SearchActivity.class);
         i.putExtra(SearchActivity.EXTRA_KEYWORD, keyword);
         startActivityForResult(i, REQ_SEARCH);
+        Anim.open(this, Anim.PAGE_IN);
     }
 
     @Override
@@ -679,16 +684,7 @@ public class MainActivity extends AppCompatActivity {
         switchTab(idx, focusList, false);
     }
 
-    /** 焦点是不是顶部 Tab 栏里的某个标签 */
-    private boolean isTopTab(View v) {
-        if (v == null || tabs == null) return false;
-        for (TextView t : tabs) {
-            if (t == v) return true;
-        }
-        return false;
-    }
-
-    /** 焦点是不是在顶部整条栏里（Tab 标签 / 搜索图标 / 设置 / 头像都算） */
+    /** 焦点是不是顶部整条栏里（Tab 标签 / 搜索图标 / 设置 / 头像都算） */
     private boolean inTopBar(View v) {
         while (v != null) {
             if (v.getId() == R.id.tab_bar) return true;
@@ -1006,7 +1002,7 @@ public class MainActivity extends AppCompatActivity {
                     return true;
                 }
             } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
-                if (isTopTab(f)) {                   // 顶部 Tab ↓ → 分类行
+                if (inTopBar(f)) {                   // 顶部栏（Tab / 设置 / 头像）↓ → 分类行
                     focusRankTab();
                     return true;
                 }
@@ -1054,7 +1050,7 @@ public class MainActivity extends AppCompatActivity {
                     return true;
                 }
                 // 顶部 Tab ↓ → 二级菜单
-                if (isTopTab(f)) {
+                if (inTopBar(f)) {
                     focusHotTab();
                     return true;
                 }
@@ -1115,7 +1111,7 @@ public class MainActivity extends AppCompatActivity {
                     return true;
                 }
                 // 顶部 Tab ↓ → 二级菜单
-                if (isTopTab(f)) {
+                if (inTopBar(f)) {
                     searchTabViews[searchType].requestFocus();
                     return true;
                 }
@@ -1176,7 +1172,6 @@ public class MainActivity extends AppCompatActivity {
                     selectRank(idx);
                 }
             });
-            tv.setOnFocusChangeListener(new FocusEffect());
             tv.setOnFocusChangeListener(new View.OnFocusChangeListener() {
                 @Override
                 public void onFocusChange(View v, boolean hasFocus) {
@@ -1839,7 +1834,14 @@ public class MainActivity extends AppCompatActivity {
         }
 
         // 动态只展示投稿视频，用网格卡片布局
-        recycler.setLayoutManager(new GridLayoutManager(this, SPAN));
+        // v3.2.1：GridLayoutManager 只在第一次切 Tab 时创建，复用同一个实例，
+        // 不再每切一次 Tab 就 new 一个（省掉重新布局 + 焦点状态重建的开销）；
+        // 换 Tab 需要回到列表顶部，用 scrollToPosition(0) 显式复位。
+        if (!(recycler.getLayoutManager() instanceof GridLayoutManager)) {
+            recycler.setLayoutManager(new GridLayoutManager(this, SPAN));
+        } else {
+            recycler.scrollToPosition(0);
+        }
 
         adapter.clear();
         adapter.setDynamicMode(false);
@@ -1856,7 +1858,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         if (idx == TAB_FOLLOW && !Sp.isLogin()) {
-            showEmpty("关注直播需要登录，按确定键登录");
+            showEmpty("关注开播需要登录，按确定键登录");
             emptyView.requestFocus();
             return;
         }
@@ -2072,7 +2074,7 @@ public class MainActivity extends AppCompatActivity {
                 final int anchorPos = firstVisiblePosition();
                 final int anchorTop = firstChildTop();
                 // 云端历史翻页时相邻两页可能重一条，按 bvid / epId 去重；
-                // 关注直播按 roomid 去重（2.8.2：接口有时回重复房间，列表不能重复堆卡）
+                // 关注开播按 roomid 去重（2.8.2：接口有时回重复房间，列表不能重复堆卡）
                 if (tab == TAB_HISTORY || tab == TAB_FOLLOW) {
                     java.util.Set<String> seen = new java.util.HashSet<>();
                     for (CardItem c : adapter.getData()) seen.add(historyKey(c));
@@ -2080,7 +2082,7 @@ public class MainActivity extends AppCompatActivity {
                     for (CardItem c : items) {
                         if (seen.add(historyKey(c))) uniq.add(c);
                     }
-                    // 关注直播：一整页都是老卡片 = 关注的主播已经全在列表里了，到此为止
+                    // 关注开播：一整页都是老卡片 = 关注的主播已经全在列表里了，到此为止
                     if (tab == TAB_FOLLOW && uniq.isEmpty() && !items.isEmpty()) {
                         hasMore = false;
                     }
@@ -2090,7 +2092,7 @@ public class MainActivity extends AppCompatActivity {
                 // 追加数据会让 RecyclerView 重排：电视上焦点常掉回列表顶部，视野直接跳到开头。
                 // 记下追加前的可视锚点（第一条的位置 + 偏移）和焦点位置，插完原样还原。
                 restoreAfterInsert(anchorPos, anchorTop, keepFocus);
-                // 关注直播已经「一页全拉完」，任何情况下都不再往下翻（否则会反复请求同一批数据）
+                // 关注开播已经「一页全拉完」，任何情况下都不再往下翻（否则会反复请求同一批数据）
                 hasMore = tab == TAB_FOLLOW ? false : page.hasMore;
                 if (pendingDownAfterLoad) {
                     pendingDownAfterLoad = false;
@@ -2458,6 +2460,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void openLogin() {
         startActivity(new Intent(this, LoginActivity.class));
+        Anim.open(this, Anim.PAGE_IN);
     }
 
     /** 一级设置菜单上次停在的项：从二级面板退回时焦点回到它，而不是永远跳回第一项 */
@@ -2497,7 +2500,7 @@ public class MainActivity extends AppCompatActivity {
         // 先把「要落到哪一项」定下来 —— 弹窗 show 的瞬间框架会把焦点给第一行，
         // 那一行会把自己的下标写进 settingsMenuIndex，晚了就读不到原来那项了。
         final int wantIdx = settingsMenuIndex < 0 ? 0 : settingsMenuIndex;
-        final String[] items = {"播放（解码 / CDN / 自动连播）", "杜比音效", "弹幕", "首页推荐源",
+        final String[] items = {"播放（解码 / CDN / 连播 / 1080P）", "杜比音效", "弹幕", "首页推荐源",
                 "界面（收藏 Tab 显示 / 隐藏）", "缓存 / 关于"};
         final OptionPanel panel = new OptionPanel(this);
         final android.widget.TextView[] rows = new android.widget.TextView[items.length];
@@ -2570,6 +2573,9 @@ public class MainActivity extends AppCompatActivity {
                 settingsRows = null;
             }
         });
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setWindowAnimations(R.style.DialogAnim);
+        }
         dialog.show();
     }
 
@@ -2622,7 +2628,7 @@ public class MainActivity extends AppCompatActivity {
     private void showPlaySettings() {
         final OptionPanel panel = new OptionPanel(this);
         final OptionPanel.Group gCodec = panel.addGroup("默认解码方式",
-                new String[]{"HEVC / H.265 优先（默认）", "AVC / H.264 优先"},
+                new String[]{"HEVC / H.265 优先", "AVC / H.264 优先（默认）"},
                 prefCodec() == 7 ? 1 : 0);
         panel.addNote("选哪种编码就只用哪种；该编码没有可用轨道/流时才会自动换另一种。");
         // CDN 测速改成按钮：焦点落在这一行、按 OK 才开始测（以前是「开启 / 关闭」开关，
@@ -2645,9 +2651,24 @@ public class MainActivity extends AppCompatActivity {
         panel.addNote("右侧是模拟下载速度（每条线路下 3MB 片段算，最多等 6 秒）；"
                 + "看着快不等于一定能播，个别线路会 403。改完按确定，下次播放才生效。");
         final OptionPanel.Group gAutoNext = panel.addGroup("播放列表自动播放",
-                new String[]{"开启（播完 10 秒后自动切下一条）", "关闭"},
-                Sp.getBool("auto_next", true) ? 0 : 1);
-        panel.addNote("播完会弹出「接下来播放」并倒计时，这段时间按返回键可取消；分P 视频按 P 顺序走。");
+                PlaySettings.AUTO_NEXT_NAMES, PlaySettings.autoNextIndex());
+        panel.addNote("播完会弹出「接下来播放」并倒计时，这段时间按返回键可取消；分P 视频按 P 顺序走。选择 0 秒时播完立即切换。");
+        // 免登录 1080P（照 PiliPlus 的 p1080 / try_look=1）：未登录默认关、可手动开；
+        // 已登录账号固定关闭、禁止开启（整组只留一行，避免误选）。
+        final boolean loggedIn = Sp.isLogin();
+        final OptionPanel.Group gP1080;
+        if (loggedIn) {
+            gP1080 = panel.addGroup("免登录查看1080P视频",
+                    new String[]{"关闭（已登录账号，禁止开启）"}, 0);
+        } else {
+            gP1080 = panel.addGroup("免登录查看1080P视频",
+                    new String[]{"开启", "关闭（默认）"},
+                    PlaySettings.p1080Pref() ? 0 : 1);
+        }
+        panel.addNote(loggedIn
+                ? "已登录账号：清晰度按账号权限来，此项固定关闭、不可开启。"
+                : "仅未登录时可选：开启后取流会附带 try_look=1 向 B 站申请 1080P 试看档，"
+                + "能否拿到 1080P 以服务端实际返回为准；默认关闭，下次播放生效。");
 
         showPanelDialog("播放", panel, new Runnable() {
             @Override
@@ -2655,10 +2676,14 @@ public class MainActivity extends AppCompatActivity {
                 boolean avc = gCodec.selected() == 1;
                 Sp.put("codec_pref", avc ? "7" : "12");
                 CdnSettings.save(gCdn.selected());
-                Sp.putBool("auto_next", gAutoNext.selected() == 0);
+                int autoNextSec = PlaySettings.AUTO_NEXT_SECONDS[gAutoNext.selected()];
+                PlaySettings.setAutoNextSec(autoNextSec);
+                boolean p1080 = !Sp.isLogin() && gP1080.selected() == 0;
+                PlaySettings.setP1080(p1080);
                 Toast.makeText(MainActivity.this,
                         (avc ? "AVC 优先" : "HEVC 优先") + " · " + CdnSettings.summary()
-                                + " · 自动连播" + (gAutoNext.selected() == 0 ? "开" : "关"),
+                                + " · 自动连播" + (autoNextSec < 0 ? "关" : "开（" + autoNextSec + "秒）")
+                                + " · 免登录1080P" + (p1080 ? "开" : "关"),
                         Toast.LENGTH_SHORT).show();
             }
         });
@@ -2720,8 +2745,8 @@ public class MainActivity extends AppCompatActivity {
     private void showDolbySettings() {
         final OptionPanel panel = new OptionPanel(this);
         final OptionPanel.Group gDolby = panel.addGroup("杜比音效（E-AC-3）",
-                new String[]{"开启（有杜比轨就用，音质更好）", "关闭（只用 AAC）"},
-                Sp.getBool("dolby_on", true) ? 0 : 1);
+                new String[]{"开启（有杜比轨就用，音质更好）", "关闭（默认，只用 AAC）"},
+                Sp.getBool("dolby_on", false) ? 0 : 1);
         panel.addNote("盒子有 AML 杜比硬解（AML.google.ec3.decoder），起不来会自动退回 AAC；"
                 + "Hi-Res 无损是 FLAC，本机没有解码器，暂不支持。");
         showPanelDialog("杜比音效", panel, new Runnable() {
@@ -2912,6 +2937,9 @@ public class MainActivity extends AppCompatActivity {
                 speedTestSeq++;   // 面板关了：还在跑的测速下一轮检查就退出
             }
         });
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setWindowAnimations(R.style.DialogAnim);
+        }
         dialog.show();
     }
 
@@ -2926,21 +2954,88 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    /** 已登录时点右上角头像：账号菜单 */
+    /** 已登录时点右上角头像：账号菜单（退出登录 / 取消） */
     private void showUserMenu() {
         String name = Sp.get("uname", "");
         String title = TextUtils.isEmpty(name) ? "已登录" : name;
-        final String[] items = {"退出登录", "取消"};
-        new androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle(title)
-                .setItems(items, new android.content.DialogInterface.OnClickListener() {
+        // v3.2.1：改用 OptionPanel 两行 —— AlertDialog.setItems 的 ListView 在盒子上拿不到行焦点
+        // （一级设置菜单早就因此换掉了，账号菜单一直漏着）
+        final OptionPanel panel = new OptionPanel(this);
+        final android.widget.TextView rowLogout = panel.addAction("退出登录",
+                new android.view.View.OnClickListener() {
                     @Override
-                    public void onClick(android.content.DialogInterface dialog, int which) {
-                        if (which == 0) doLogout();
+                    public void onClick(android.view.View v) {
+                        if (userMenuDialog != null && userMenuDialog.isShowing()) userMenuDialog.dismiss();
+                        doLogout();
                     }
-                })
-                .show();
+                });
+        panel.addAction("取消", new android.view.View.OnClickListener() {
+            @Override
+            public void onClick(android.view.View v) {
+                if (userMenuDialog != null && userMenuDialog.isShowing()) userMenuDialog.dismiss();
+            }
+        });
+        final androidx.appcompat.app.AlertDialog dialog =
+                new androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle(title)
+                        .setView(panel.view())
+                        .setNegativeButton("取消", null)
+                        .create();
+        dialog.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
+            @Override
+            public void onShow(android.content.DialogInterface d) {
+                // 「取消」按钮手动放开焦点 + 面板最后一排下键指过去（和二级设置面板同一套）
+                final android.widget.Button neg = dialog.getButton(
+                        android.content.DialogInterface.BUTTON_NEGATIVE);
+                if (neg != null) {
+                    neg.setFocusable(true);
+                    neg.setFocusableInTouchMode(true);
+                }
+                panel.setTailNextDownId(android.R.id.button2);
+                dialog.setOnKeyListener(new android.content.DialogInterface.OnKeyListener() {
+                    @Override
+                    public boolean onKey(android.content.DialogInterface dlg, int keyCode,
+                                         android.view.KeyEvent e) {
+                        if (e.getAction() != android.view.KeyEvent.ACTION_DOWN) return false;
+                        if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP
+                                && dialog.getCurrentFocus() == neg) {
+                            rowLogout.requestFocus();
+                            return true;
+                        }
+                        return false;
+                    }
+                });
+                // 弹窗刚 show 时子 View 可能还没量完，requestFocus 会落空：隔一拍补一次
+                for (int delay : new int[]{0, 120}) {
+                    rowLogout.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!dialog.isShowing()) return;
+                            android.view.View f = dialog.getCurrentFocus();
+                            if (f == rowLogout || f == neg) return;
+                            if (f != null && f != rowLogout
+                                    && f.getWindowToken() == rowLogout.getWindowToken()) return;
+                            rowLogout.requestFocus();
+                        }
+                    }, delay);
+                }
+            }
+        });
+        userMenuDialog = dialog;
+        dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(android.content.DialogInterface d) {
+                if (userMenuDialog == dialog) userMenuDialog = null;
+            }
+        });
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setWindowAnimations(R.style.DialogAnim);
+        }
+        dialog.show();
     }
+
+    /** 账号菜单弹窗（防止连点叠两层，也方便内部 dismiss） */
+    private androidx.appcompat.app.AlertDialog userMenuDialog;
 
     private void doLogout() {
         Toast.makeText(this, "正在退出登录…", Toast.LENGTH_SHORT).show();
@@ -2964,9 +3059,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void onLoggedOut() {
+        lastUserRefreshAt = 0;      // 退出登录后，下次登录回来立刻重新拉一次昵称
         refreshUserName();
         Toast.makeText(this, "已退出登录", Toast.LENGTH_SHORT).show();
-        // 重新加载当前 Tab：动态 / 历史 / 关注直播会提示需要登录
+        // 重新加载当前 Tab：动态 / 历史 / 关注开播会提示需要登录
         int keep = currentTab;
         if (keep >= 0) {
             currentTab = -1;
@@ -2998,12 +3094,18 @@ public class MainActivity extends AppCompatActivity {
                             Toast.LENGTH_SHORT).show();
                     return true;
                 }
-                // 菜单键：循环切换 Tab
+                // 菜单键：循环切换 Tab（跳过设置里被隐藏的 Tab，否则会切到看不见的收藏页）
                 int pos = 0;
                 for (int i = 0; i < TAB_IDS.length; i++) {
                     if (TAB_IDS[i] == currentTab) pos = i;
                 }
-                int next = TAB_IDS[(pos + 1) % TAB_IDS.length];
+                int next = currentTab;
+                for (int step = 1; step <= TAB_IDS.length; step++) {
+                    int cand = TAB_IDS[(pos + step) % TAB_IDS.length];
+                    if (cand == TAB_FAV && Sp.getBool("fav_tab_hidden", false)) continue;
+                    next = cand;
+                    break;
+                }
                 switchTab(next, true);
                 TextView nt = tabView(next);
                 if (nt != null) nt.requestFocus();
@@ -3073,8 +3175,15 @@ public class MainActivity extends AppCompatActivity {
 
     // ================= 用户状态 =================
 
+    /** v3.2.1：右上角昵称/头像请求节流：onResume 每次回来都发 nav 请求太浪费，60 秒内只查一次 */
+    private static final long USER_REFRESH_MIN_MS = 60_000L;
+    private long lastUserRefreshAt = 0;
+
     private void updateUser() {
         if (!Sp.isLogin()) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (lastUserRefreshAt > 0 && now - lastUserRefreshAt < USER_REFRESH_MIN_MS) return;
+        lastUserRefreshAt = now;
         Async.go(new Async.Task<String>() {
             @Override
             public String run() throws Exception {
@@ -3128,6 +3237,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         destroyedMain = true;
+        cancelMenuSelect();     // 撤掉还没执行的「焦点选中菜单项」延迟任务
         if (recycler != null) {
             recycler.removeCallbacks(rankReloadTask);
             recycler.removeCallbacks(weeklyReloadTask);

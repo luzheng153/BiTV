@@ -21,6 +21,7 @@ import com.dsfish.bilitv.api.BiliApi;
 import com.dsfish.bilitv.api.Http;
 import com.dsfish.bilitv.model.CardItem;
 import com.dsfish.bilitv.player.PlayerActivity;
+import com.dsfish.bilitv.util.Anim;
 import com.dsfish.bilitv.util.Async;
 import com.dsfish.bilitv.util.Sp;
 
@@ -55,6 +56,7 @@ public class FavActivity extends AppCompatActivity {
         i.putExtra(EXTRA_MEDIA_ID, mediaId);
         i.putExtra(EXTRA_TITLE, title);
         c.startActivity(i);
+        Anim.open(c, Anim.PAGE_IN);
     }
 
     @Override
@@ -79,7 +81,7 @@ public class FavActivity extends AppCompatActivity {
         btnBack.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                finish();
+                Anim.backOut(FavActivity.this);
             }
         });
         btnBack.setOnFocusChangeListener(new FocusEffect());
@@ -138,6 +140,7 @@ public class FavActivity extends AppCompatActivity {
         }, new Async.Callback<BiliApi.Page>() {
             @Override
             public void onSuccess(BiliApi.Page page) {
+                if (isFinishing() || isDestroyed()) return;
                 loading = false;
                 firstLoad = false;
                 if (page.items.isEmpty() && adapter.getItemCount() == 0) {
@@ -158,6 +161,7 @@ public class FavActivity extends AppCompatActivity {
 
             @Override
             public void onError(Exception e) {
+                if (isFinishing() || isDestroyed()) return;
                 loading = false;
                 firstLoad = false;
                 String msg = e.getMessage() == null ? e.toString() : e.getMessage();
@@ -215,7 +219,7 @@ public class FavActivity extends AppCompatActivity {
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            finish();
+            Anim.backOut(this);
             return true;
         }
         return super.onKeyDown(keyCode, event);

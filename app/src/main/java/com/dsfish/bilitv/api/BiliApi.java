@@ -3,6 +3,7 @@ package com.dsfish.bilitv.api;
 import android.text.TextUtils;
 
 import com.dsfish.bilitv.model.CardItem;
+import com.dsfish.bilitv.util.PlaySettings;
 import com.dsfish.bilitv.util.Sp;
 
 import org.json.JSONArray;
@@ -708,7 +709,7 @@ public class BiliApi {
      * 按 roomid 去重（接口分页在个别账号上会回重复条目）。
      */
     public static Page liveFollow(int pageNo) throws Exception {
-        if (!Sp.isLogin()) throw new Exception("关注直播需要登录");
+        if (!Sp.isLogin()) throw new Exception("关注开播需要登录");
 
         Page page = new Page();
         final int pageSize = 50;
@@ -972,7 +973,10 @@ public class BiliApi {
         p.put("fnver", "0");
         p.put("fourk", "1");
         p.put("high_quality", "1");
-        p.put("try_look", "1");
+        p.put("gaia_source", "pre-load");
+        p.put("isGaiaAvoided", "true");
+        p.put("web_location", "1315873");
+        if (PlaySettings.tryLook1080()) p.put("try_look", "1");
         JSONObject o = getJson(signedUrl(API + "/x/player/wbi/playurl", p), REF_WWW);
         JSONObject data = o.optJSONObject("data");
         if (data == null) throw new Exception("测速样本取流失败");
@@ -1420,7 +1424,18 @@ public class BiliApi {
         p.put("fnver", "0");
         p.put("fourk", "1");
         p.put("high_quality", "1");
-        p.put("try_look", "1");
+        // 照 PiliPlus 的取流参数补齐：WBI playurl 少了这些参数时服务端不认 try_look（实测仍只回 480P）
+        p.put("voice_balance", "0");
+        p.put("gaia_source", "pre-load");
+        p.put("isGaiaAvoided", "true");
+        p.put("web_location", "1315873");
+        p.put("dm_img_list", "[]");
+        p.put("dm_img_str", "V2ViR0wgMS4wIChPcGVuR0wgRVMgMi4wIENocm9taXVtKQ");
+        p.put("dm_cover_img_str",
+                "QU5HTEUgKE5WSURJQSwgTlZJRElBIEdlRm9yY2UgR1RYIDE2NjAgRGlyZWN0M0QxMSB2c181XzAgcF81XzApLCBvciBzaW1pbGFy");
+        p.put("dm_img_inter", "{\"ds\":[],\"wh\":[0,0,0],\"of\":[0,0,0]}");
+        // 免登录查看 1080P：仅未登录且设置里手动开启时附带（照 PiliPlus 的 tryLook）
+        if (PlaySettings.tryLook1080()) p.put("try_look", "1");
         // 杜比音轨（30250 E-AC-3）必须显式带上 dolby / panorama，否则 B 站只给 AAC
         p.put("dolby", "5");
         p.put("panorama", "1");
@@ -1472,7 +1487,10 @@ public class BiliApi {
             p2.put("fourk", "1");
             p2.put("platform", "html5");
             p2.put("high_quality", "1");
-            p2.put("try_look", "1");
+            p2.put("gaia_source", "pre-load");
+            p2.put("isGaiaAvoided", "true");
+            p2.put("web_location", "1315873");
+            if (PlaySettings.tryLook1080()) p2.put("try_look", "1");
             JSONObject o2 = getJson(signedUrl(API + "/x/player/wbi/playurl", p2), REF_WWW);
             JSONObject d2 = o2.getJSONObject("data");
             JSONArray durl = d2.optJSONArray("durl");
@@ -1800,7 +1818,7 @@ public class BiliApi {
      * 重要实测结论：PGC 的 MP4 通道（fnval=1 / platform=html5）被 B 站锁死在 720P，
      * 即使是大会员请求 qn=116 也只返回 quality=64、accept=[64,16]。
      * 只有 DASH 通道（fnval=4048）才会给出 112（1080P 高码率）/ 80 等档位，
-     * 所以这里主用 DASH，视频轨默认取 HEVC（codecid=12，-Pcodec=avc 构建的版本默认取 AVC codecid=7），
+     * 所以这里主用 DASH，视频轨默认取 AVC（codecid=7，-Pcodec=hevc 构建的版本默认取 HEVC codecid=12），
      * 首选编码给不出更高档位时自动换另一种；codecid=13（AV1）没有解码器，一律跳过。
      * 音频优先杜比（E-AC-3 / AC-3，盒子硬解），没有杜比轨时取码率最高的 AAC；flac 无解码器跳过。
      * 视频轨 / 音频轨各是一条 fMP4 单文件直链，播放器按渐进式流合并播放（不拼 MPD，见 PlayerActivity.play）。MP4 仅作为兜底。
@@ -1865,14 +1883,15 @@ public class BiliApi {
     }
 
     /**
-     * @param allowDolby false = 强制只用 AAC（杜比音轨起播失败时由播放器自动重试）
+     * @param allowDolby false = 只用 AAC（默认关闭杜比，取流时直接选 AAC）
      * @param preferCodec 首选视频编码：12 = HEVC，7 = AVC；首选给不出更高档位时自动换另一种
      */
     public static PgcUrl pgcUrl(long epId, int qn, boolean allowDolby, int preferCodec) throws Exception {
         String url = API + "/pgc/player/web/playurl?ep_id=" + epId
                 + "&qn=" + qn
                 + "&fnval=4048&fnver=0&fourk=1&high_quality=1"
-                + "&dolby=5&panorama=1";
+                + "&dolby=5&panorama=1"
+                + (PlaySettings.tryLook1080() ? "&try_look=1" : "");
         JSONObject o = new JSONObject(Http.get(url, "https://www.bilibili.com/bangumi/play/ep" + epId));
         if (o.optInt("code") != 0) {
             throw new Exception(o.optString("message", "番剧播放失败"));
@@ -1951,6 +1970,7 @@ public class BiliApi {
      * 视频：AVC(codecid=7) / HEVC(codecid=12) 都能硬解，AV1(13) 没有解码器直接跳过；
      *      选哪种就只用哪种，只有该编码一条轨道都没有时才回退另一种。
      * 音频：优先杜比（ec-3 / ac-3，盒子硬解），其次码率最高的 AAC；flac 盒子没有解码器，跳过。
+     * allowDolby=false 时跳过杜比轨，直接选 AAC。
      */
     private static DashPick pickDash(JSONObject dash, int qn, boolean allowDolby,
                                      int preferCodec, String tag) {

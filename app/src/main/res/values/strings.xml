@@ -6,7 +6,7 @@
     <string name="tab_hot">热门</string>
     <string name="tab_rank">排行榜</string>
     <string name="tab_live">直播</string>
-    <string name="tab_follow">关注直播</string>
+    <string name="tab_follow">关注开播</string>
     <string name="tab_bangumi">番剧</string>
     <string name="tab_film">影视</string>
     <!-- 番剧 + 影视合并后的 Tab 名 -->

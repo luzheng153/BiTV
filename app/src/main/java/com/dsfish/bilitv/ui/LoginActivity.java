@@ -17,7 +17,9 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.dsfish.bilitv.R;
 import com.dsfish.bilitv.api.BiliApi;
 import com.dsfish.bilitv.api.Http;
+import com.dsfish.bilitv.util.Anim;
 import com.dsfish.bilitv.util.Async;
+import com.dsfish.bilitv.util.PlaySettings;
 import com.dsfish.bilitv.util.Sp;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
@@ -127,12 +129,14 @@ public class LoginActivity extends AppCompatActivity {
             case 0: {
                 // 登录成功，Cookie 已由 Http.saveCookies 落盘
                 stopPoll();
+                PlaySettings.forceOff();     // 已登录账号禁止开启免登录 1080P
                 statusText.setText(R.string.login_success);
                 Toast.makeText(this, R.string.login_success, Toast.LENGTH_SHORT).show();
                 handler.postDelayed(new Runnable() {
                     @Override
                     public void run() {
-                        finish();
+                        if (isFinishing() || isDestroyed()) return;
+                        Anim.backOut(LoginActivity.this);
                     }
                 }, 800);
                 return;
@@ -162,13 +166,14 @@ public class LoginActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         stopPoll();
+        handler.removeCallbacksAndMessages(null);   // 撤掉登录成功后延迟 800ms 的返回
         super.onDestroy();
     }
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            finish();
+            Anim.backOut(this);
             return true;
         }
         return super.onKeyDown(keyCode, event);

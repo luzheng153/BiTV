@@ -17,11 +17,11 @@ android {
         minSdk 23
         targetSdk 23
         // 版本号从 1.2 起正式标注（1.0 / 1.1 是 GitHub 上的旧包，未写入界面）
-        versionCode 27
-        versionName "3.0.2"
+        versionCode 30
+        versionName "3.2.1"
 
-        // 默认视频编码：带 -Pcodec=avc 出「默认 AVC」版，不带参数（或 hevc）出「默认 HEVC」版
-        def preferHevc = (project.findProperty('codec') ?: 'hevc').toString().toLowerCase() != 'avc'
+        // 默认视频编码：默认 AVC（兼容性更稳）；带 -Pcodec=hevc 出「默认 HEVC」版
+        def preferHevc = 'hevc'.equalsIgnoreCase((project.findProperty('codec') ?: 'avc').toString())
         buildConfigField "boolean", "PREFER_HEVC", preferHevc.toString()
     }
 

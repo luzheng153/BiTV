@@ -256,6 +256,10 @@ public class PlayerActivity extends AppCompatActivity {
     private static final int SEEK_TOUCH_DP = 56;
     /** 双击快进快退、鼠标滚轮快进快退的步长，和遥控器左右键一致 */
     private static final long TOUCH_SEEK_STEP = 15_000;
+    /** 遥控器长按快进 / 快退：超过这个时间后，每一下的步长从 15 秒改成 60 秒 */
+    private static final long KEY_SEEK_LONG_AFTER_MS = 5_000;
+    private static final long KEY_SEEK_STEP = 15_000;
+    private static final long KEY_SEEK_LONG_STEP = 60_000;
 
     public static void startVideo(Context c, String bvid, String title) {
         startVideo(c, bvid, title, 0);
@@ -1756,9 +1760,21 @@ public class PlayerActivity extends AppCompatActivity {
                 r.audioCodec = v.audioCodec;
                 r.accept = v.accept;
                 r.oid = c;
-                // 时长已经在上面 view 接口的返回里了（VideoInfo.durationMs），
-                // 只有它没给的时候才再打一次接口，省一个完整 RTT
-                r.durationMs = vi.durationMs > 0 ? vi.durationMs : BiliApi.videoDuration(bvid);
+                // 单 P / 分 P：view 接口顶层的 duration 是**整个稿件所有分 P 的总和**
+                // （例：5 个 80 多分钟的 P → duration=26503 秒 = 441 分钟），
+                // 拿它当当前这一 P 的总时长会让进度条和「已播 / 总时长」全错。
+                // 优先用当前 cid 对应那一 P 的时长；匹配不到才退回顶层 duration。
+                long pageDurMs = 0;
+                if (vi.pages != null) {
+                    for (BiliApi.Pg g : vi.pages) {
+                        if (g != null && g.cid == c && g.durationMs > 0) {
+                            pageDurMs = g.durationMs;
+                            break;
+                        }
+                    }
+                }
+                r.durationMs = pageDurMs > 0 ? pageDurMs
+                        : (vi.durationMs > 0 ? vi.durationMs : BiliApi.videoDuration(bvid));
                 return r;
             }
         }, new Async.Callback<Res>() {
@@ -2240,6 +2256,18 @@ public class PlayerActivity extends AppCompatActivity {
         showNextPanel("播放列表");
     }
 
+    /**
+     * 遥控器左右键步长：按下时 15 秒；一直按住不放超过 5 秒后，后续每一下改跳 60 秒。
+     * 长按产生的重复事件 downTime 是最初按下的时刻，eventTime 是当前这一下的时刻。
+     */
+    private long keySeekStep(KeyEvent event) {
+        if (event != null && event.getDownTime() > 0) {
+            long held = event.getEventTime() - event.getDownTime();
+            if (held >= KEY_SEEK_LONG_AFTER_MS) return KEY_SEEK_LONG_STEP;
+        }
+        return KEY_SEEK_STEP;
+    }
+
     // ================= 遥控器 =================
 
     @Override
@@ -2290,22 +2318,24 @@ public class PlayerActivity extends AppCompatActivity {
             case KeyEvent.KEYCODE_DPAD_RIGHT:
             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: {
                 if (!prepared || MODE_LIVE.equals(mode)) return true;
-                long pos = player.getCurrentPosition() + 15_000;
+                long step = keySeekStep(event);
+                long pos = player.getCurrentPosition() + step;
                 long dur = player.getDuration();
                 if (dur > 0 && pos > dur) pos = dur;
                 player.seekTo(pos);
                 timeShowUntil = android.os.SystemClock.elapsedRealtime() + 3_000;
-                showHud("快进 15 秒");
+                showHud(step >= KEY_SEEK_LONG_STEP ? "快进 60 秒" : "快进 15 秒");
                 return true;
             }
             case KeyEvent.KEYCODE_DPAD_LEFT:
             case KeyEvent.KEYCODE_MEDIA_REWIND: {
                 if (!prepared || MODE_LIVE.equals(mode)) return true;
-                long pos = player.getCurrentPosition() - 15_000;
+                long step = keySeekStep(event);
+                long pos = player.getCurrentPosition() - step;
                 if (pos < 0) pos = 0;
                 player.seekTo(pos);
                 timeShowUntil = android.os.SystemClock.elapsedRealtime() + 3_000;
-                showHud("快退 15 秒");
+                showHud(step >= KEY_SEEK_LONG_STEP ? "快退 60 秒" : "快退 15 秒");
                 return true;
             }
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: {

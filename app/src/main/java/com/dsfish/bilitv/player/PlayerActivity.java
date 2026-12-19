@@ -72,6 +72,10 @@ public class PlayerActivity extends AppCompatActivity {
     private static final String EXTRA_SEASON = "season";
     private static final String EXTRA_EP = "ep";
     private static final String EXTRA_MID = "mid";
+    /** 多 P 稿件指定起始分 P 的 cid（历史记录里记着当时看的那一 P） */
+    private static final String EXTRA_CID = "cid";
+    /** 进入播放后直接跳到该位置继续看（毫秒；0 或不传 = 从头播） */
+    private static final String EXTRA_RESUME_MS = "resume_ms";
 
     private static final String MODE_VIDEO = "video";
     private static final String MODE_LIVE = "live";
@@ -171,6 +175,8 @@ public class PlayerActivity extends AppCompatActivity {
     private int loadSeq = 0;
     /** Activity 是否在前台：被压到后台时迟到的取流结果不能起播，否则会和前台页面抢唯一的硬解实例 */
     private boolean foreground = true;
+    /** 首次 onResume：onCreate 里已经 load() 过一次，别马上重复请求（会丢第一条结果、白白多等一轮） */
+    private boolean firstResume = true;
     /** 换清晰度/换编码时要恢复到的位置（-1 = 不需要）。不接这个值，换档就从头开始播了 */
     private long pendingSeekMs = -1;
     /**
@@ -266,11 +272,19 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     public static void startVideo(Context c, String bvid, String title, long mid) {
+        startVideo(c, bvid, title, mid, 0, 0);
+    }
+
+    /** 带续播位置与分 P cid 的入口（历史记录卡片用） */
+    public static void startVideo(Context c, String bvid, String title, long mid,
+                                  long cid, long resumeMs) {
         Intent i = new Intent(c, PlayerActivity.class);
         i.putExtra(EXTRA_MODE, MODE_VIDEO);
         i.putExtra(EXTRA_BVID, bvid);
         i.putExtra(EXTRA_TITLE, title);
         i.putExtra(EXTRA_MID, mid);
+        if (cid > 0) i.putExtra(EXTRA_CID, cid);
+        if (resumeMs > 0) i.putExtra(EXTRA_RESUME_MS, resumeMs);
         c.startActivity(i);
         Anim.open(c, Anim.NONE);
     }
@@ -286,11 +300,17 @@ public class PlayerActivity extends AppCompatActivity {
 
     /** 番剧/影视：播放指定剧集 */
     public static void startPgc(Context c, long seasonId, long epId, String title) {
+        startPgc(c, seasonId, epId, title, 0);
+    }
+
+    /** 番剧/影视：播放指定剧集，resumeMs>0 时起播后跳到该位置续播 */
+    public static void startPgc(Context c, long seasonId, long epId, String title, long resumeMs) {
         Intent i = new Intent(c, PlayerActivity.class);
         i.putExtra(EXTRA_MODE, MODE_PGC);
         i.putExtra(EXTRA_SEASON, seasonId);
         i.putExtra(EXTRA_EP, epId);
         i.putExtra(EXTRA_TITLE, title);
+        if (resumeMs > 0) i.putExtra(EXTRA_RESUME_MS, resumeMs);
         c.startActivity(i);
         Anim.open(c, Anim.NONE);
     }
@@ -340,6 +360,9 @@ public class PlayerActivity extends AppCompatActivity {
         epId = getIntent().getLongExtra(EXTRA_EP, 0);
         title = getIntent().getStringExtra(EXTRA_TITLE);
         upMid = getIntent().getLongExtra(EXTRA_MID, 0);
+        cid = getIntent().getLongExtra(EXTRA_CID, 0);
+        long resumeMs = getIntent().getLongExtra(EXTRA_RESUME_MS, 0);
+        if (resumeMs > 0) pendingSeekMs = resumeMs;   // STATE_READY 起播后跳到上次观看位置
 
         // 解码方式：主页「设置」或播放菜单里改过就记住；没改过按构建默认
         // （默认 AVC，-Pcodec=hevc 出默认 HEVC 版，与 BuildConfig.PREFER_HEVC 一致）
@@ -2701,6 +2724,13 @@ public class PlayerActivity extends AppCompatActivity {
         // 断点在 onStop 时已经挪进 pendingSeekMs，load() 成功起播后会自动跳回去。
         // 以前这里分「prepared && resumePosMs>=0 原地续播 / needReloadOnResume 重载」两支，
         // 取流期间被压到后台（prepared=false）时会两个条件都不满足，回来就永远卡在加载圈。
+        if (firstResume) {
+            // onCreate 已经调用过 load()；load() 里置的 needReloadOnResume 是给
+            // 「请求期间被压到后台」用的，首次进入前台时不要把刚发出的请求再重发一遍
+            firstResume = false;
+            needReloadOnResume = false;
+            return;
+        }
         if (player != null && needReloadOnResume) {
             needReloadOnResume = false;
             resumePosMs = -1;

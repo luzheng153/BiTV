@@ -277,49 +277,67 @@ public class BiliApi {
     // ================= 动态 =================
 
     public static Page dynamic(String offset) throws Exception {
-        Map<String, String> p = new HashMap<>();
-        p.put("type", "all");
-        p.put("page", "1");
-        p.put("offset", offset == null ? "" : offset);
-        p.put("features", "itemOpusStyle,listOnlyfans,opusBigCover,onlyfansVote,decorationCard,"
-                + "onlyfansAssetsV2,forwardListHidden,ugcDelete");
-        p.put("web_location", "333.1387");
-        String url = signedUrl(API + "/x/polymer/web-dynamic/v1/feed/all", p);
-
-        JSONObject o = getJson(url, REF_T);
-        JSONObject data = o.getJSONObject("data");
+        // 动态接口一页通常返回 12~20 条动态，但其中混有纯文字、图文、转发、直播等非投稿视频，
+        // 过滤后视频常常不足 12 个。这里自动用 offset 续拉下一页，凑满 12 个投稿视频为止
+        // （或没有更多数据）。最多续拉 6 页，避免极端情况下空页/风控时无限请求。
+        final int targetCount = 12;
+        final int maxRequests = 6;
         Page page = new Page();
-        page.hasMore = data.optBoolean("has_more", false);
-        page.nextOffset = data.optString("offset", "");
+        java.util.Set<String> seenBvids = new java.util.HashSet<>();
+        String curOffset = offset == null ? "" : offset;
+        boolean hasMore = true;
 
-        JSONArray arr = data.optJSONArray("items");
-        if (arr == null) return page;
+        for (int req = 0; req < maxRequests && page.items.size() < targetCount && hasMore; req++) {
+            Map<String, String> p = new HashMap<>();
+            p.put("type", "all");
+            p.put("page", "1");
+            p.put("offset", curOffset);
+            p.put("features", "itemOpusStyle,listOnlyfans,opusBigCover,onlyfansVote,decorationCard,"
+                    + "onlyfansAssetsV2,forwardListHidden,ugcDelete");
+            p.put("web_location", "333.1387");
+            String url = signedUrl(API + "/x/polymer/web-dynamic/v1/feed/all", p);
 
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject it = arr.getJSONObject(i);
-            String type = it.optString("type");
-            JSONObject modules = it.optJSONObject("modules");
-            if (modules == null) continue;
+            try {
+                JSONObject o = getJson(url, REF_T);
+                JSONObject data = o.getJSONObject("data");
+                hasMore = data.optBoolean("has_more", false);
+                String nextOffset = data.optString("offset", "");
+                // 没有下一页游标就停，防止同一页反复请求
+                if (TextUtils.isEmpty(nextOffset)) hasMore = false;
+                page.hasMore = hasMore;
+                page.nextOffset = nextOffset;
 
-            JSONObject moduleDynamic = modules.optJSONObject("module_dynamic");
-            JSONObject moduleAuthor = modules.optJSONObject("module_author");
-            if (moduleDynamic == null) continue;
+                JSONArray arr = data.optJSONArray("items");
+                if (arr == null) break;
 
-            CardItem c = new CardItem();
-            c.dynId = it.optLong("id");
-            c.author = moduleAuthor != null ? moduleAuthor.optString("name") : "";
-            c.mid = moduleAuthor != null ? moduleAuthor.optLong("mid") : 0;
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject it = arr.getJSONObject(i);
+                    JSONObject modules = it.optJSONObject("modules");
+                    if (modules == null) continue;
 
-            // 文字内容
-            JSONObject desc = moduleDynamic.optJSONObject("desc");
-            c.text = desc != null ? desc.optString("text") : "";
+                    JSONObject moduleDynamic = modules.optJSONObject("module_dynamic");
+                    JSONObject moduleAuthor = modules.optJSONObject("module_author");
+                    if (moduleDynamic == null) continue;
 
-            JSONObject major = moduleDynamic.optJSONObject("major");
-            if (major != null && "MAJOR_TYPE_ARCHIVE".equals(major.optString("type"))) {
-                JSONObject archive = major.optJSONObject("archive");
-                if (archive != null) {
+                    JSONObject major = moduleDynamic.optJSONObject("major");
+                    if (major == null || !"MAJOR_TYPE_ARCHIVE".equals(major.optString("type"))) {
+                        // 其余（纯文字、图文、转发、直播）一律不展示
+                        continue;
+                    }
+                    JSONObject archive = major.optJSONObject("archive");
+                    if (archive == null) continue;
+
+                    String bvid = archive.optString("bvid");
+                    if (TextUtils.isEmpty(bvid) || !seenBvids.add(bvid)) continue;
+
+                    CardItem c = new CardItem();
+                    c.dynId = it.optLong("id");
+                    c.author = moduleAuthor != null ? moduleAuthor.optString("name") : "";
+                    c.mid = moduleAuthor != null ? moduleAuthor.optLong("mid") : 0;
+                    JSONObject desc = moduleDynamic.optJSONObject("desc");
+                    c.text = desc != null ? desc.optString("text") : "";
                     c.type = CardItem.TYPE_VIDEO;
-                    c.bvid = archive.optString("bvid");
+                    c.bvid = bvid;
                     c.title = archive.optString("title");
                     c.cover = fixPic(archive.optString("cover"));
                     // 动态接口的时长是 "35:34" 这种字符串，直接照抄；没有才回落到秒数
@@ -327,14 +345,21 @@ public class BiliApi {
                     c.badge = TextUtils.isEmpty(durText)
                             ? formatDuration(archive.optLong("duration", 0)) : durText;
                     c.duration = playText(archive.optJSONObject("stat"));
-                    // 动态只看投稿视频，纯视频直接收，纯文字/图文跳过
-                    if (TextUtils.isEmpty(c.bvid)) continue;
                     page.items.add(c);
-                    continue;
+                    if (page.items.size() >= targetCount) break;
                 }
-            }
 
-            // 其余（纯文字、图文、转发、直播）一律不展示
+                if (nextOffset.equals(curOffset)) {
+                    // 游标没变化说明后面拿不到新数据了，避免重复请求同一页
+                    page.hasMore = false;
+                    break;
+                }
+                curOffset = nextOffset;
+            } catch (Exception e) {
+                // 首页失败照常报错；续拉页失败时保留已拿到的视频，下次滚到底还能从当前游标重试
+                if (req == 0) throw e;
+                break;
+            }
         }
         return page;
     }
@@ -2568,16 +2593,27 @@ public class BiliApi {
                 c.mid = it.optLong("author_mid");
                 long dur = it.optLong("duration", 0);
                 long progress = it.optLong("progress", 0);
+                // 已看完（看到片尾 5 秒内或 98% 以上）：再点进来从头播，别停在片尾
+                boolean finished = dur > 0 && progress > 0
+                        && (progress >= dur - 5 || progress >= dur * 0.98);
+                // 上次看到的位置（毫秒）：点历史卡片进入播放时跳到这继续看
+                c.progressMs = finished ? 0 : Math.max(0, progress * 1000);
                 // 最后观看时间（unix 秒）：卡片副标题显示「今天 20:15」这类时间
                 c.watchAt = firstPositive(it.optLong("view_at", 0), history.optLong("view_at", 0));
-                // 封面右下角：有进度显示"已看 x:xx"，否则显示总时长
-                c.badge = progress > 0 ? "已看 " + formatDuration(progress) : formatDuration(dur);
+                // 封面右下角：有进度显示"已看 x:xx" / "已看完"，否则显示总时长
+                if (finished) {
+                    c.badge = "已看完";
+                } else {
+                    c.badge = progress > 0 ? "已看 " + formatDuration(progress) : formatDuration(dur);
+                }
                 // 副标题只放作者 + 总时长，避免被截断
                 c.duration = dur > 0 ? formatDuration(dur) : formatCount(it.optLong("play")) + "次观看";
 
                 if ("archive".equals(biz)) {
                     c.bvid = history.optString("bvid");
                     if (TextUtils.isEmpty(c.bvid)) continue;
+                    // 多 P 稿件：history 里带的是当时看的那一 P 的 cid
+                    c.cid = history.optLong("cid", 0);
                 } else if ("pgc".equals(biz)) {
                     // 番剧/影视：只有 ep_id，进详情页时再反查 season
                     c.epId = firstPositive(

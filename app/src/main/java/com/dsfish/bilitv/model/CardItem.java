@@ -47,6 +47,8 @@ public class CardItem {
 
     /** 历史记录：最后观看时间（unix 秒，>0 时卡片显示「今天 20:15」这类时间） */
     public long watchAt;
+    /** 历史记录：上次看到的位置（毫秒，>0 时点击卡片进入播放会跳到这里继续看；已看完为 0） */
+    public long progressMs;
 
     /** 搜索结果：视频发布时间（unix 秒，>0 时副标题显示发布时间） */
     public long pubAt;

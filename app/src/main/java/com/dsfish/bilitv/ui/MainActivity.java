@@ -2394,16 +2394,18 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         if (item.isPgc()) {
-            // 番剧/影视：先进详情页选集
+            // 番剧/影视：先进详情页选集；历史卡片带上已看进度，选中上次那集时续播
             if (item.seasonId > 0) {
-                SeasonActivity.start(this, item.seasonId, item.title);
+                SeasonActivity.start(this, item.seasonId, item.title, item.progressMs);
             } else {
-                SeasonActivity.startByEp(this, item.epId, item.title);
+                SeasonActivity.startByEp(this, item.epId, item.title, item.progressMs);
             }
             return;
         }
         if (item.type == CardItem.TYPE_VIDEO && !TextUtils.isEmpty(item.bvid)) {
-            PlayerActivity.startVideo(this, item.bvid, item.title, item.mid);
+            // 历史卡片带进度：进入播放后直接跳到上次看到的位置（已看完时 progressMs=0，从头播）
+            PlayerActivity.startVideo(this, item.bvid, item.title, item.mid,
+                    item.cid, item.progressMs);
             return;
         }
         Toast.makeText(this, "该动态暂不支持播放", Toast.LENGTH_SHORT).show();

@@ -37,6 +37,9 @@ public class SeasonActivity extends AppCompatActivity {
     public static final String EXTRA_SEASON = "season";
     public static final String EXTRA_EP = "ep";
     public static final String EXTRA_NAME = "name";
+    /** 历史卡片带的续播位置（毫秒）与对应的 ep_id */
+    public static final String EXTRA_RESUME_MS = "resume_ms";
+    public static final String EXTRA_RESUME_EP = "resume_ep";
 
     private static final int SPAN = 4;
 
@@ -48,21 +51,35 @@ public class SeasonActivity extends AppCompatActivity {
     private CardAdapter adapter;
     private long seasonId;
     private long epId;
+    /** 历史卡片进入时带的续播位置（毫秒，0 = 从头播） */
+    private long resumeMs;
+    private long resumeEpId;
     private String seasonName;
 
     public static void start(Context c, long seasonId, String name) {
+        start(c, seasonId, name, 0);
+    }
+
+    public static void start(Context c, long seasonId, String name, long resumeMs) {
         Intent i = new Intent(c, SeasonActivity.class);
         i.putExtra(EXTRA_SEASON, seasonId);
         i.putExtra(EXTRA_NAME, name);
+        i.putExtra(EXTRA_RESUME_MS, resumeMs);
         c.startActivity(i);
         Anim.open(c, Anim.PAGE_IN);
     }
 
     /** 只有 ep_id（历史记录里的番剧）时用 */
     public static void startByEp(Context c, long epId, String name) {
+        startByEp(c, epId, name, 0);
+    }
+
+    public static void startByEp(Context c, long epId, String name, long resumeMs) {
         Intent i = new Intent(c, SeasonActivity.class);
         i.putExtra(EXTRA_EP, epId);
         i.putExtra(EXTRA_NAME, name);
+        i.putExtra(EXTRA_RESUME_MS, resumeMs);
+        i.putExtra(EXTRA_RESUME_EP, epId);
         c.startActivity(i);
         Anim.open(c, Anim.PAGE_IN);
     }
@@ -78,6 +95,8 @@ public class SeasonActivity extends AppCompatActivity {
         seasonId = getIntent().getLongExtra(EXTRA_SEASON, 0);
         epId = getIntent().getLongExtra(EXTRA_EP, 0);
         seasonName = getIntent().getStringExtra(EXTRA_NAME);
+        resumeMs = getIntent().getLongExtra(EXTRA_RESUME_MS, 0);
+        resumeEpId = getIntent().getLongExtra(EXTRA_RESUME_EP, 0);
 
         recycler = findViewById(R.id.recycler);
         emptyView = findViewById(R.id.empty_view);
@@ -101,7 +120,10 @@ public class SeasonActivity extends AppCompatActivity {
             @Override
             public void onClick(CardItem item) {
                 if (item.epId > 0) {
-                    PlayerActivity.startPgc(SeasonActivity.this, seasonId, item.epId, item.title);
+                    long resume = (resumeMs > 0 && resumeEpId > 0 && item.epId == resumeEpId)
+                            ? resumeMs : 0;
+                    PlayerActivity.startPgc(SeasonActivity.this, seasonId, item.epId,
+                            item.title, resume);
                 }
             }
         });

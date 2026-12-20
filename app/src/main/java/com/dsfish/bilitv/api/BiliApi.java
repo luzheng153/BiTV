@@ -13,10 +13,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 /** B 站接口封装（全部经本机实测可用） */
 public class BiliApi {
@@ -133,10 +129,9 @@ public class BiliApi {
     }
 
     /** App 端首页推荐：https://app.bilibili.com/x/v2/feed/index
-     *  接口一页固定约 10 个视频，先并发拉前两页凑满 12 个（耗时接近单页），
-     *  过滤后仍不足时再顺序续拉后续页（最多 4 次请求）。 */
+     *  接口一页固定约 10 个视频，一次取 10 个；过滤后不足时再顺序补拉（最多 4 次请求）。 */
     private static Page recommendApp(int freshIdx) throws Exception {
-        final int targetCount = 12;
+        final int targetCount = 10;
         final int maxRequests = 4;
         Page page = new Page();
         java.util.Set<String> seenBvids = new java.util.HashSet<>();
@@ -153,56 +148,18 @@ public class BiliApi {
         h.put("app-key", "android_hd");
         h.put("x-bili-trace-id", "11111111111111111111111111111111:1111111111111111:0:0");
 
-        ExecutorService pool = Executors.newFixedThreadPool(2);
         int used = 0;
-        boolean secondEmpty = false;
-        try {
-            Future<List<CardItem>> firstFuture = pool.submit(
-                    () -> fetchAppFeedPage(freshIdx, freshIdx, 0, h));
-            Future<List<CardItem>> secondFuture = pool.submit(
-                    () -> fetchAppFeedPage(freshIdx + 1, freshIdx, 1, h));
-
-            List<CardItem> first;
+        for (int req = 0; req < maxRequests && page.items.size() < targetCount; req++) {
             try {
-                first = firstFuture.get();
-            } catch (ExecutionException ee) {
-                Throwable cause = ee.getCause();
-                if (cause instanceof Exception) throw (Exception) cause;
-                throw new Exception(cause);
+                List<CardItem> items = fetchAppFeedPage(freshIdx + req, freshIdx, req, h);
+                used = req + 1;
+                if (items.isEmpty()) break;
+                addUniqueCards(page.items, items, seenBvids, targetCount);
+            } catch (Exception e) {
+                // 首次请求失败照常抛错（上层会退回 Web 源）；续拉失败时保留已取到的视频
+                if (req == 0) throw e;
+                break;
             }
-            if (!first.isEmpty()) {
-                used = 1;
-                addUniqueCards(page.items, first, seenBvids, targetCount);
-            }
-            if (page.items.size() < targetCount) {
-                try {
-                    List<CardItem> second = secondFuture.get();
-                    if (second.isEmpty()) secondEmpty = true;
-                    else {
-                        used = 2;
-                        addUniqueCards(page.items, second, seenBvids, targetCount);
-                    }
-                } catch (ExecutionException ee) {
-                    // 第二页失败时保留第一页结果
-                }
-            } else {
-                secondFuture.cancel(true);
-            }
-
-            // 正常两页足够 12 个；仅在过滤后仍不足时继续顺序补拉（很少发生）
-            for (int req = 2; req < maxRequests && page.items.size() < targetCount
-                    && !secondEmpty; req++) {
-                try {
-                    List<CardItem> more = fetchAppFeedPage(freshIdx + req, freshIdx, req, h);
-                    if (more.isEmpty()) break;
-                    used = req + 1;
-                    addUniqueCards(page.items, more, seenBvids, targetCount);
-                } catch (Exception e) {
-                    break;
-                }
-            }
-        } finally {
-            pool.shutdownNow();
         }
         page.hasMore = page.items.size() >= 6;
         page.nextPage = freshIdx + Math.max(1, used);

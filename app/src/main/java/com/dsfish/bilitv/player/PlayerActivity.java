@@ -228,15 +228,10 @@ public class PlayerActivity extends AppCompatActivity {
     private boolean needReloadOnResume = false;
     /** 解码失败自动降级：0 还没降 / 1 已切 AVC / 2 已再降一档清晰度 */
     private int decoderFallback = 0;
-    /** 当前视频投稿原始宽高（0 = 未知/非视频） */
+    /** 当前视频投稿原始宽高 / 直播接口 media_info 宽高（0 = 未知） */
     private int videoSourceW = 0;
     private int videoSourceH = 0;
     private boolean historyOn = false;
-    /** 本次是从历史记录带着进度进来的（还没真正 seek 到续播点） */
-    private boolean historyResumePending = false;
-    /** 已经从历史记录自动定位到上次进度 */
-    private boolean historyResumeApplied = false;
-    private long historyResumeAppliedAt = 0;
     private final Handler historyHandler = new Handler(Looper.getMainLooper());
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -378,7 +373,6 @@ public class PlayerActivity extends AppCompatActivity {
         long resumeMs = getIntent().getLongExtra(EXTRA_RESUME_MS, 0);
         if (resumeMs > 0) {
             pendingSeekMs = resumeMs;   // STATE_READY 起播后跳到上次观看位置
-            historyResumePending = true;
         }
 
         // 解码方式：主页「设置」或播放菜单里改过就记住；没改过按构建默认
@@ -1191,9 +1185,6 @@ public class PlayerActivity extends AppCompatActivity {
         noDolby = false;
         decoderFallback = 0;            // 新的一条流重新给 HEVC 一次机会
         pendingSeekMs = -1;             // 换 P / 换视频从头播，别把上一条的进度带过来
-        historyResumePending = false;
-        historyResumeApplied = false;
-        historyResumeAppliedAt = 0;
         prepared = false;
         currentVideoQn = DEFAULT_VIDEO_QN;
         videoQns.clear();
@@ -1225,9 +1216,6 @@ public class PlayerActivity extends AppCompatActivity {
         noDolby = false;
         decoderFallback = 0;            // 新的一条流重新给 HEVC 一次机会
         pendingSeekMs = -1;             // 换 P / 换视频从头播，别把上一条的进度带过来
-        historyResumePending = false;
-        historyResumeApplied = false;
-        historyResumeAppliedAt = 0;
         prepared = false;
         currentVideoQn = DEFAULT_VIDEO_QN;
         videoQns.clear();
@@ -1252,7 +1240,8 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     /**
-     * 竖屏视频按投稿原始宽高比显示，忽略播放流里的 SAR。
+     * 竖屏视频按投稿原始宽高比、竖屏直播按接口 media_info 宽高显示，忽略播放流里的 SAR
+     * （盒子解码器会把 1080x1920 的竖屏流误报成 1080x1088）。
      * ExoPlayer 2.18 的 PlayerView 不公开改 AspectRatioFrameLayout 的接口，
      * 反射拿到内部 contentFrame 后 setAspectRatio；在视频尺寸回调和 READY 时各调一次。
      */
@@ -1350,8 +1339,8 @@ public class PlayerActivity extends AppCompatActivity {
             @Override
             public void onVideoSizeChanged(com.google.android.exoplayer2.video.VideoSize vs) {
                 // 竖屏视频的 B 站播放流带 SAR，ExoPlayer 算出的显示尺寸接近 1:1
-                // （实测 1080x1560 的投稿被它当成 1080x1088），画面被横向拉胖。
-                // 默认档位下改用「投稿接口给的原始宽高」强制画面框比例。
+                // （竖屏投稿 1080x1560、竖屏直播 1080x1920 都被盒子当成 1080x1088），画面被横向拉胖。
+                // 默认档位下改用投稿原始宽高 / 直播接口 media_info 宽高强制画面框比例。
                 if (AspectSettings.index() == 0) forceSourceAspect();
             }
 
@@ -1377,11 +1366,6 @@ public class PlayerActivity extends AppCompatActivity {
                         long dur = player.getDuration();
                         if (dur > 0 && p > dur - 1500) p = Math.max(0, dur - 1500);
                         player.seekTo(p);
-                        if (historyResumePending) {
-                            historyResumePending = false;
-                            historyResumeApplied = true;
-                            historyResumeAppliedAt = android.os.SystemClock.elapsedRealtime();
-                        }
                         android.util.Log.i("BiliTV", "seek back to " + p + " after reload");
                     }
                     // 连播 10 秒 = 这条流用当前解码方式站得住，把「异常退出」标记撤掉。
@@ -1770,6 +1754,8 @@ public class PlayerActivity extends AppCompatActivity {
                     r.hls = lu.hls;
                     r.codec = "hevc".equalsIgnoreCase(lu.codec) ? 12 : 7;
                     r.qn = qn;
+                    r.width = lu.width;
+                    r.height = lu.height;
                     // 同一路流接口通常给 2~4 个 host，先并发探测挑响应最快的，
                     // 其余按顺序留着，播放中断时自动换下一个（见 onPlayerError）
                     List<String> cands = new ArrayList<>(lu.candidates);
@@ -2533,20 +2519,6 @@ public class PlayerActivity extends AppCompatActivity {
                 }
                 // 2 秒内连按两次返回键才退出，单次只提示
                 long now = android.os.SystemClock.elapsedRealtime();
-                // 历史续播自动定位后 2 秒内按一次返回：不退出，直接回到 0 秒从头播放
-                if (historyResumeApplied && now - historyResumeAppliedAt <= 2000) {
-                    historyResumeApplied = false;
-                    cancelKeySeek();
-                    if (player != null && prepared) {
-                        player.seekTo(0);
-                        player.setPlayWhenReady(true);
-                        startHistoryReport();
-                        reportProgressSec(0);
-                        timeShowUntil = now + 3_000;
-                        showHud("从头播放");
-                        return true;
-                    }
-                }
                 if (now - lastBackAt <= 2000) {
                     finish();
                     Anim.close(this, Anim.NONE);

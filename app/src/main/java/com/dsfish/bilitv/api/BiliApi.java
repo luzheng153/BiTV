@@ -961,6 +961,9 @@ public class BiliApi {
         public boolean hls = true;
         /** "avc" 或 "hevc" */
         public String codec = "avc";
+        /** 直播流原始宽高（接口 media_info）；竖屏直播在盒子上会被解码器误报成 1080x1088，按它纠正比例 */
+        public int width;
+        public int height;
         /**
          * 同一路流的全部 host（接口 url_info 里给几个就有几个）。
          * 直播走 cn-*.bilivideo.com / d1--cn-gotcha* 这类节点，和点播的 upos 镜像不是一套，
@@ -1215,13 +1218,13 @@ public class BiliApi {
         JSONArray streams = playurl.optJSONArray("stream");
         if (streams == null) throw new Exception("无流信息");
 
-        java.util.List<String> hlsAvc = new java.util.ArrayList<>();
-        java.util.List<String> flvAvc = new java.util.ArrayList<>();
-        java.util.List<String> hlsHevc = new java.util.ArrayList<>();
-        java.util.List<String> flvHevc = new java.util.ArrayList<>();
+        LiveBucket hlsAvc = new LiveBucket();
+        LiveBucket flvAvc = new LiveBucket();
+        LiveBucket hlsHevc = new LiveBucket();
+        LiveBucket flvHevc = new LiveBucket();
         // 只开了 fMP4 切片的房间（如甜米鸠 1820338599）没有 ts 流，单独兜底
-        java.util.List<String> hlsAvc4 = new java.util.ArrayList<>();
-        java.util.List<String> hlsHevc4 = new java.util.ArrayList<>();
+        LiveBucket hlsAvc4 = new LiveBucket();
+        LiveBucket hlsHevc4 = new LiveBucket();
 
         for (int i = 0; i < streams.length(); i++) {
             JSONObject st = streams.getJSONObject(i);
@@ -1245,7 +1248,7 @@ public class BiliApi {
                     boolean hlsF4 = "http_hls".equals(protocol) && "fmp4".equals(formatName);
                     boolean flv = "http_stream".equals(protocol) && "flv".equals(formatName);
                     if (!hlsTs && !hlsF4 && !flv) continue;
-                    java.util.List<String> bucket;
+                    LiveBucket bucket;
                     if (isAvc) bucket = hlsTs ? hlsAvc : (hlsF4 ? hlsAvc4 : flvAvc);
                     else bucket = hlsTs ? hlsHevc : (hlsF4 ? hlsHevc4 : flvHevc);
                     buildUrls(cd, bucket);
@@ -1258,39 +1261,52 @@ public class BiliApi {
         String[] codecOrder = preferHevc ? new String[]{"hevc", "avc"} : new String[]{"avc", "hevc"};
         // 先找 HLS(ts)，编码按偏好顺序
         for (String c : codecOrder) {
-            java.util.List<String> bucket = "hevc".equals(c) ? hlsHevc : hlsAvc;
-            if (bucket.isEmpty()) continue;
+            LiveBucket bucket = "hevc".equals(c) ? hlsHevc : hlsAvc;
+            if (bucket.urls.isEmpty()) continue;
             r.hls = true;
             r.codec = c;
-            r.candidates.addAll(bucket);
+            r.width = bucket.width;
+            r.height = bucket.height;
+            r.candidates.addAll(bucket.urls);
             r.url = r.candidates.get(0);
             return r;
         }
         // 再找 HLS(fmp4)：只开了这种切片的房间
         for (String c : codecOrder) {
-            java.util.List<String> bucket = "hevc".equals(c) ? hlsHevc4 : hlsAvc4;
-            if (bucket.isEmpty()) continue;
+            LiveBucket bucket = "hevc".equals(c) ? hlsHevc4 : hlsAvc4;
+            if (bucket.urls.isEmpty()) continue;
             r.hls = true;
             r.codec = c;
-            r.candidates.addAll(bucket);
+            r.width = bucket.width;
+            r.height = bucket.height;
+            r.candidates.addAll(bucket.urls);
             r.url = r.candidates.get(0);
             return r;
         }
         // 最后退 FLV
         for (String c : codecOrder) {
-            java.util.List<String> bucket = "hevc".equals(c) ? flvHevc : flvAvc;
-            if (bucket.isEmpty()) continue;
+            LiveBucket bucket = "hevc".equals(c) ? flvHevc : flvAvc;
+            if (bucket.urls.isEmpty()) continue;
             r.hls = false;
             r.codec = c;
-            r.candidates.addAll(bucket);
+            r.width = bucket.width;
+            r.height = bucket.height;
+            r.candidates.addAll(bucket.urls);
             r.url = r.candidates.get(0);
             return r;
         }
         throw new Exception("未找到可用的直播流");
     }
 
+    /** 同一路直播流的一组候选地址，外加接口给的原始宽高 */
+    private static class LiveBucket {
+        final java.util.List<String> urls = new java.util.ArrayList<>();
+        int width;
+        int height;
+    }
+
     /** 把一个 codec 节点下 url_info 里的所有 host 都拼出来（同一个流的多个节点） */
-    private static void buildUrls(JSONObject codec, java.util.List<String> out) {
+    private static void buildUrls(JSONObject codec, LiveBucket out) {
         JSONArray urlInfo = codec.optJSONArray("url_info");
         if (urlInfo == null || urlInfo.length() == 0) return;
         String base = codec.optString("base_url");
@@ -1301,7 +1317,14 @@ public class BiliApi {
             String host = u.optString("host");
             if (TextUtils.isEmpty(host)) continue;
             String full = host + base + u.optString("extra");
-            if (!out.contains(full)) out.add(full);
+            if (!out.urls.contains(full)) out.urls.add(full);
+        }
+        if (out.width <= 0 || out.height <= 0) {
+            JSONObject mi = codec.optJSONObject("media_info");
+            if (mi != null) {
+                out.width = mi.optInt("width", 0);
+                out.height = mi.optInt("height", 0);
+            }
         }
     }
 

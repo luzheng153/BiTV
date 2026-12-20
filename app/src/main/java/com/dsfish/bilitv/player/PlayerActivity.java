@@ -237,10 +237,6 @@ public class PlayerActivity extends AppCompatActivity {
     /** 已经从历史记录自动定位到上次进度 */
     private boolean historyResumeApplied = false;
     private long historyResumeAppliedAt = 0;
-    /** 本次退出是否要清掉观看进度（从历史续播后 2 秒内返回退出） */
-    private boolean resetHistoryOnExit = false;
-    /** 第一次按返回键时是否还在「历史续播后 2 秒」窗口内 */
-    private boolean firstBackInResumeWindow = false;
     private final Handler historyHandler = new Handler(Looper.getMainLooper());
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -380,14 +376,6 @@ public class PlayerActivity extends AppCompatActivity {
         upMid = getIntent().getLongExtra(EXTRA_MID, 0);
         cid = getIntent().getLongExtra(EXTRA_CID, 0);
         long resumeMs = getIntent().getLongExtra(EXTRA_RESUME_MS, 0);
-        // 上次从历史续播进来后 2 秒内返回退出了：这次忽略云端旧进度，从头播
-        String resetKey = historyResetKey();
-        boolean forceRestart = !TextUtils.isEmpty(resetKey)
-                && "1".equals(Sp.get(resetKey, ""));
-        if (forceRestart) {
-            Sp.put(resetKey, "");
-            resumeMs = 0;
-        }
         if (resumeMs > 0) {
             pendingSeekMs = resumeMs;   // STATE_READY 起播后跳到上次观看位置
             historyResumePending = true;
@@ -461,14 +449,6 @@ public class PlayerActivity extends AppCompatActivity {
     private void stopHistoryReport() {
         historyOn = false;
         historyHandler.removeCallbacks(historyTick);
-    }
-
-    private String historyResetKey() {
-        if (!TextUtils.isEmpty(bvid)) {
-            return "hist_reset_" + bvid + (cid > 0 ? "_" + cid : "");
-        }
-        if (epId > 0) return "hist_reset_ep_" + epId;
-        return "";
     }
 
     /** 把指定秒数上报一次（后台线程，失败静默，不影响播放） */
@@ -1214,7 +1194,6 @@ public class PlayerActivity extends AppCompatActivity {
         historyResumePending = false;
         historyResumeApplied = false;
         historyResumeAppliedAt = 0;
-        resetHistoryOnExit = false;
         prepared = false;
         currentVideoQn = DEFAULT_VIDEO_QN;
         videoQns.clear();
@@ -1249,7 +1228,6 @@ public class PlayerActivity extends AppCompatActivity {
         historyResumePending = false;
         historyResumeApplied = false;
         historyResumeAppliedAt = 0;
-        resetHistoryOnExit = false;
         prepared = false;
         currentVideoQn = DEFAULT_VIDEO_QN;
         videoQns.clear();
@@ -2555,20 +2533,26 @@ public class PlayerActivity extends AppCompatActivity {
                 }
                 // 2 秒内连按两次返回键才退出，单次只提示
                 long now = android.os.SystemClock.elapsedRealtime();
-                if (now - lastBackAt <= 2000) {
-                    // 从历史自动定位到上次进度后，第一次按返回还在 2 秒内并确认退出：清进度，下次从头播
-                    if (firstBackInResumeWindow && historyResumeApplied && !resetHistoryOnExit) {
-                        resetHistoryOnExit = true;
-                        String key = historyResetKey();
-                        if (!TextUtils.isEmpty(key)) Sp.putSync(key, "1");
+                // 历史续播自动定位后 2 秒内按一次返回：不退出，直接回到 0 秒从头播放
+                if (historyResumeApplied && now - historyResumeAppliedAt <= 2000) {
+                    historyResumeApplied = false;
+                    cancelKeySeek();
+                    if (player != null && prepared) {
+                        player.seekTo(0);
+                        player.setPlayWhenReady(true);
+                        startHistoryReport();
+                        reportProgressSec(0);
+                        timeShowUntil = now + 3_000;
+                        showHud("从头播放");
+                        return true;
                     }
+                }
+                if (now - lastBackAt <= 2000) {
                     finish();
                     Anim.close(this, Anim.NONE);
                     return true;
                 }
                 lastBackAt = now;
-                firstBackInResumeWindow = historyResumeApplied
-                        && now - historyResumeAppliedAt <= 2000;
                 showHud("再按一次返回键退出");
                 return true;
             }
@@ -2836,15 +2820,9 @@ public class PlayerActivity extends AppCompatActivity {
         cancelSingleTap();
         cancelLongPress();
         doubleTapPending = false;
-        // 切后台 / 退出前把进度写进历史记录；快速返回退出时清成 0
-        if (resetHistoryOnExit) {
-            resetHistoryOnExit = false;
-            stopHistoryReport();
-            reportProgressSec(0);
-        } else {
-            reportProgress();
-            stopHistoryReport();
-        }
+        // 切后台 / 退出前把进度写进历史记录
+        reportProgress();
+        stopHistoryReport();
         stopDmLoop();
         if (player != null) player.setPlayWhenReady(false);
         stopLiveDanmaku();

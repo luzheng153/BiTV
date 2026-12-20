@@ -250,14 +250,17 @@ public class BiliApi {
     }
 
     /** Web / 桌面端首页推荐：同一个 WBI 接口，参数组合不同。
-     *  过滤广告 / 直播 / 番剧后不足 12 个时自动续拉下一页。 */
+     *  先拉一页；过滤广告 / 直播 / 番剧后不足 12 个时自动再拉下一页。
+     *  两页合并去重后有多少留多少，但单次最多返回 20 个。 */
     private static Page recommendWeb(int freshIdx, boolean desktop) throws Exception {
-        final int targetCount = 12;
+        final int minCount = 12;
+        final int maxCount = 20;
         final int maxRequests = 2;
         Page page = new Page();
         java.util.Set<String> seenBvids = new java.util.HashSet<>();
         int used = 0;
-        for (int req = 0; req < maxRequests && page.items.size() < targetCount; req++) {
+        for (int req = 0; req < maxRequests; req++) {
+            if (req > 0 && page.items.size() >= minCount) break;
             int curFresh = freshIdx + req;
             Map<String, String> p = new HashMap<>();
             if (desktop) {
@@ -288,7 +291,7 @@ public class BiliApi {
                 JSONArray arr = o.getJSONObject("data").optJSONArray("item");
                 used = req + 1;
                 if (arr == null || arr.length() == 0) break;
-                for (int i = 0; i < arr.length() && page.items.size() < targetCount; i++) {
+                for (int i = 0; i < arr.length() && page.items.size() < maxCount; i++) {
                     JSONObject it = arr.getJSONObject(i);
                     // 只保留普通视频，跳过广告/直播/番剧跳转
                     if (!"av".equals(it.optString("goto"))) continue;
@@ -316,6 +319,7 @@ public class BiliApi {
                 if (req == 0) throw e;
                 break;
             }
+            if (page.items.size() >= maxCount) break;
         }
         page.hasMore = page.items.size() >= 6;
         page.nextPage = freshIdx + Math.max(1, used);

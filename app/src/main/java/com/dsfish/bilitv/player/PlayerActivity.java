@@ -239,6 +239,8 @@ public class PlayerActivity extends AppCompatActivity {
     private long historyResumeAppliedAt = 0;
     /** 本次退出是否要清掉观看进度（从历史续播后 2 秒内返回退出） */
     private boolean resetHistoryOnExit = false;
+    /** 第一次按返回键时是否还在「历史续播后 2 秒」窗口内 */
+    private boolean firstBackInResumeWindow = false;
     private final Handler historyHandler = new Handler(Looper.getMainLooper());
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -2554,18 +2556,19 @@ public class PlayerActivity extends AppCompatActivity {
                 // 2 秒内连按两次返回键才退出，单次只提示
                 long now = android.os.SystemClock.elapsedRealtime();
                 if (now - lastBackAt <= 2000) {
-                    // 从历史自动定位到上次进度后，2 秒内直接返回退出：清进度，下次从头播
-                    if (historyResumeApplied && !resetHistoryOnExit
-                            && now - historyResumeAppliedAt <= 2000) {
+                    // 从历史自动定位到上次进度后，第一次按返回还在 2 秒内并确认退出：清进度，下次从头播
+                    if (firstBackInResumeWindow && historyResumeApplied && !resetHistoryOnExit) {
                         resetHistoryOnExit = true;
                         String key = historyResetKey();
-                        if (!TextUtils.isEmpty(key)) Sp.put(key, "1");
+                        if (!TextUtils.isEmpty(key)) Sp.putSync(key, "1");
                     }
                     finish();
                     Anim.close(this, Anim.NONE);
                     return true;
                 }
                 lastBackAt = now;
+                firstBackInResumeWindow = historyResumeApplied
+                        && now - historyResumeAppliedAt <= 2000;
                 showHud("再按一次返回键退出");
                 return true;
             }

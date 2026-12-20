@@ -13,6 +13,10 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /** B 站接口封装（全部经本机实测可用） */
 public class BiliApi {
@@ -129,7 +133,8 @@ public class BiliApi {
     }
 
     /** App 端首页推荐：https://app.bilibili.com/x/v2/feed/index
-     *  接口一页约 10 个视频，这里按 idx 续拉凑满 12 个（最多 4 次请求）。 */
+     *  接口一页固定约 10 个视频，先并发拉前两页凑满 12 个（耗时接近单页），
+     *  过滤后仍不足时再顺序续拉后续页（最多 4 次请求）。 */
     private static Page recommendApp(int freshIdx) throws Exception {
         final int targetCount = 12;
         final int maxRequests = 4;
@@ -148,88 +153,143 @@ public class BiliApi {
         h.put("app-key", "android_hd");
         h.put("x-bili-trace-id", "11111111111111111111111111111111:1111111111111111:0:0");
 
+        ExecutorService pool = Executors.newFixedThreadPool(2);
         int used = 0;
-        for (int req = 0; req < maxRequests && page.items.size() < targetCount; req++) {
-            int curFresh = freshIdx + req;
-            Map<String, String> p = new HashMap<>();
-            p.put("build", "8430300");
-            p.put("c_locale", "zh_CN");
-            p.put("channel", "master");
-            p.put("column", "2");
-            p.put("device", "phone");
-            p.put("device_name", "android");
-            p.put("device_type", "0");
-            p.put("disable_rcmd", "0");
-            p.put("flush", "8");
-            p.put("fnval", "976");
-            p.put("fnver", "0");
-            p.put("force_host", "2");
-            p.put("fourk", "1");
-            p.put("guidance", "1");
-            p.put("https_url_req", "1");
-            p.put("idx", String.valueOf(Math.max(0, curFresh - 1)));
-            p.put("mobi_app", "android_i");
-            p.put("network", "wifi");
-            p.put("platform", "android");
-            p.put("player_net", "1");
-            p.put("pull", (freshIdx <= 1 && req == 0) ? "true" : "false");
-            p.put("qn", "32");
-            p.put("recsys_mode", "0");
-            p.put("s_locale", "zh_CN");
-            p.put("splash_id", "");
-            p.put("statistics", "{\"appId\":1,\"platform\":3,\"version\":\"8.43.0\",\"abtest\":\"\"}");
-            p.put("voice_balance", "0");
+        boolean secondEmpty = false;
+        try {
+            Future<List<CardItem>> firstFuture = pool.submit(
+                    () -> fetchAppFeedPage(freshIdx, freshIdx, 0, h));
+            Future<List<CardItem>> secondFuture = pool.submit(
+                    () -> fetchAppFeedPage(freshIdx + 1, freshIdx, 1, h));
 
-            StringBuilder sb = new StringBuilder("https://app.bilibili.com/x/v2/feed/index?");
-            for (Map.Entry<String, String> e : p.entrySet()) {
-                sb.append(java.net.URLEncoder.encode(e.getKey(), "UTF-8")).append('=')
-                        .append(java.net.URLEncoder.encode(e.getValue(), "UTF-8")).append('&');
-            }
-
+            List<CardItem> first;
             try {
-                JSONObject o = new JSONObject(Http.getWithHeaders(sb.toString(), REF_WWW, h));
-                if (o.optInt("code") != 0) {
-                    throw new Exception(o.optString("message", "App 推荐接口错误"));
-                }
-                JSONObject data = o.optJSONObject("data");
-                JSONArray arr = data == null ? null : data.optJSONArray("items");
-                used = req + 1;
-                if (arr == null || arr.length() == 0) break;
-                for (int i = 0; i < arr.length() && page.items.size() < targetCount; i++) {
-                    JSONObject it = arr.getJSONObject(i);
-                    String gotoName = it.optString("card_goto");
-                    if (TextUtils.isEmpty(gotoName)) gotoName = it.optString("goto");
-                    if (!"av".equals(gotoName) || it.optJSONObject("ad_info") != null) continue;
-                    JSONObject pa = it.optJSONObject("player_args");
-                    long aid = pa != null ? pa.optLong("aid") : it.optLong("param");
-                    String bvid = it.optString("bvid");
-                    if (TextUtils.isEmpty(bvid) && aid > 0) bvid = av2bv(aid);
-                    if (TextUtils.isEmpty(bvid) || !seenBvids.add(bvid)) continue;
-
-                    CardItem c = new CardItem();
-                    c.type = CardItem.TYPE_VIDEO;
-                    c.bvid = bvid;
-                    c.title = it.optString("title");
-                    c.cover = fixPic(it.optString("cover"));
-                    JSONObject args = it.optJSONObject("args");
-                    c.author = args != null ? args.optString("up_name") : "";
-                    c.mid = args != null ? args.optLong("up_id") : 0;
-                    // App 流给的是已格式化的播放量文本（如 5.9万）
-                    String view = it.optString("cover_left_text_1");
-                    c.duration = (TextUtils.isEmpty(view) ? "" : view) + "次观看";
-                    long dur = pa != null ? pa.optLong("duration") : 0;
-                    c.badge = dur > 0 ? formatDuration(dur) : it.optString("cover_right_text");
-                    page.items.add(c);
-                }
-            } catch (Exception e) {
-                // 首次请求失败照常抛错（上层会退回 Web 源）；续拉失败时保留已取到的视频
-                if (req == 0) throw e;
-                break;
+                first = firstFuture.get();
+            } catch (ExecutionException ee) {
+                Throwable cause = ee.getCause();
+                if (cause instanceof Exception) throw (Exception) cause;
+                throw new Exception(cause);
             }
+            if (!first.isEmpty()) {
+                used = 1;
+                addUniqueCards(page.items, first, seenBvids, targetCount);
+            }
+            if (page.items.size() < targetCount) {
+                try {
+                    List<CardItem> second = secondFuture.get();
+                    if (second.isEmpty()) secondEmpty = true;
+                    else {
+                        used = 2;
+                        addUniqueCards(page.items, second, seenBvids, targetCount);
+                    }
+                } catch (ExecutionException ee) {
+                    // 第二页失败时保留第一页结果
+                }
+            } else {
+                secondFuture.cancel(true);
+            }
+
+            // 正常两页足够 12 个；仅在过滤后仍不足时继续顺序补拉（很少发生）
+            for (int req = 2; req < maxRequests && page.items.size() < targetCount
+                    && !secondEmpty; req++) {
+                try {
+                    List<CardItem> more = fetchAppFeedPage(freshIdx + req, freshIdx, req, h);
+                    if (more.isEmpty()) break;
+                    used = req + 1;
+                    addUniqueCards(page.items, more, seenBvids, targetCount);
+                } catch (Exception e) {
+                    break;
+                }
+            }
+        } finally {
+            pool.shutdownNow();
         }
         page.hasMore = page.items.size() >= 6;
         page.nextPage = freshIdx + Math.max(1, used);
         return page;
+    }
+
+    private static List<CardItem> fetchAppFeedPage(int curFresh, int freshIdx, int req,
+                                                  Map<String, String> h) throws Exception {
+        Map<String, String> p = new HashMap<>();
+        p.put("build", "8430300");
+        p.put("c_locale", "zh_CN");
+        p.put("channel", "master");
+        p.put("column", "2");
+        p.put("device", "phone");
+        p.put("device_name", "android");
+        p.put("device_type", "0");
+        p.put("disable_rcmd", "0");
+        p.put("flush", "8");
+        p.put("fnval", "976");
+        p.put("fnver", "0");
+        p.put("force_host", "2");
+        p.put("fourk", "1");
+        p.put("guidance", "1");
+        p.put("https_url_req", "1");
+        p.put("idx", String.valueOf(Math.max(0, curFresh - 1)));
+        p.put("mobi_app", "android_i");
+        p.put("network", "wifi");
+        p.put("platform", "android");
+        p.put("player_net", "1");
+        p.put("pull", (freshIdx <= 1 && req == 0) ? "true" : "false");
+        p.put("qn", "32");
+        p.put("recsys_mode", "0");
+        p.put("s_locale", "zh_CN");
+        p.put("splash_id", "");
+        p.put("statistics", "{\"appId\":1,\"platform\":3,\"version\":\"8.43.0\",\"abtest\":\"\"}");
+        p.put("voice_balance", "0");
+
+        StringBuilder sb = new StringBuilder("https://app.bilibili.com/x/v2/feed/index?");
+        for (Map.Entry<String, String> e : p.entrySet()) {
+            sb.append(java.net.URLEncoder.encode(e.getKey(), "UTF-8")).append('=')
+                    .append(java.net.URLEncoder.encode(e.getValue(), "UTF-8")).append('&');
+        }
+
+        JSONObject o = new JSONObject(Http.getWithHeaders(sb.toString(), REF_WWW, h));
+        if (o.optInt("code") != 0) {
+            throw new Exception(o.optString("message", "App 推荐接口错误"));
+        }
+        JSONObject data = o.optJSONObject("data");
+        JSONArray arr = data == null ? null : data.optJSONArray("items");
+        List<CardItem> out = new ArrayList<>();
+        if (arr == null) return out;
+
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject it = arr.getJSONObject(i);
+            String gotoName = it.optString("card_goto");
+            if (TextUtils.isEmpty(gotoName)) gotoName = it.optString("goto");
+            if (!"av".equals(gotoName) || it.optJSONObject("ad_info") != null) continue;
+            JSONObject pa = it.optJSONObject("player_args");
+            long aid = pa != null ? pa.optLong("aid") : it.optLong("param");
+            String bvid = it.optString("bvid");
+            if (TextUtils.isEmpty(bvid) && aid > 0) bvid = av2bv(aid);
+            if (TextUtils.isEmpty(bvid)) continue;
+
+            CardItem c = new CardItem();
+            c.type = CardItem.TYPE_VIDEO;
+            c.bvid = bvid;
+            c.title = it.optString("title");
+            c.cover = fixPic(it.optString("cover"));
+            JSONObject args = it.optJSONObject("args");
+            c.author = args != null ? args.optString("up_name") : "";
+            c.mid = args != null ? args.optLong("up_id") : 0;
+            // App 流给的是已格式化的播放量文本（如 5.9万）
+            String view = it.optString("cover_left_text_1");
+            c.duration = (TextUtils.isEmpty(view) ? "" : view) + "次观看";
+            long dur = pa != null ? pa.optLong("duration") : 0;
+            c.badge = dur > 0 ? formatDuration(dur) : it.optString("cover_right_text");
+            out.add(c);
+        }
+        return out;
+    }
+
+    private static void addUniqueCards(List<CardItem> dest, List<CardItem> src,
+                                       java.util.Set<String> seen, int limit) {
+        for (CardItem c : src) {
+            if (dest.size() >= limit) break;
+            if (c.bvid != null && seen.add(c.bvid)) dest.add(c);
+        }
     }
 
     /** Web / 桌面端首页推荐：同一个 WBI 接口，参数组合不同。

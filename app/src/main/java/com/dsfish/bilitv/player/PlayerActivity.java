@@ -232,6 +232,13 @@ public class PlayerActivity extends AppCompatActivity {
     private int videoSourceW = 0;
     private int videoSourceH = 0;
     private boolean historyOn = false;
+    /** 本次是从历史记录带着进度进来的（还没真正 seek 到续播点） */
+    private boolean historyResumePending = false;
+    /** 已经从历史记录自动定位到上次进度 */
+    private boolean historyResumeApplied = false;
+    private long historyResumeAppliedAt = 0;
+    /** 本次退出是否要清掉观看进度（从历史续播后 2 秒内返回退出） */
+    private boolean resetHistoryOnExit = false;
     private final Handler historyHandler = new Handler(Looper.getMainLooper());
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -262,10 +269,19 @@ public class PlayerActivity extends AppCompatActivity {
     private static final int SEEK_TOUCH_DP = 56;
     /** 双击快进快退、鼠标滚轮快进快退的步长，和遥控器左右键一致 */
     private static final long TOUCH_SEEK_STEP = 15_000;
-    /** 遥控器长按快进 / 快退：超过这个时间后，每一下的步长从 15 秒改成 60 秒 */
-    private static final long KEY_SEEK_LONG_AFTER_MS = 5_000;
-    private static final long KEY_SEEK_STEP = 15_000;
-    private static final long KEY_SEEK_LONG_STEP = 60_000;
+    /** 遥控器单击左右键的基础步长（也是长按预览的起步步长） */
+    private static final long KEY_SEEK_TAP_STEP = 10_000;
+    /** 长按期间预览推进的刷新间隔 */
+    private static final long KEY_SEEK_UI_INTERVAL_MS = 50;
+
+    /** 遥控器长按快进/快退预览状态：按住只改预览位置，松手才真正 seek */
+    private boolean keySeekActive = false;
+    private int keySeekDir = 0;
+    private long keySeekStartPos = 0;
+    private long keySeekPreviewPos = 0;
+    private long keySeekDownAt = 0;
+    private long keySeekLastUiAt = 0;
+    private String keySeekHudText = "";
 
     public static void startVideo(Context c, String bvid, String title) {
         startVideo(c, bvid, title, 0);
@@ -362,7 +378,18 @@ public class PlayerActivity extends AppCompatActivity {
         upMid = getIntent().getLongExtra(EXTRA_MID, 0);
         cid = getIntent().getLongExtra(EXTRA_CID, 0);
         long resumeMs = getIntent().getLongExtra(EXTRA_RESUME_MS, 0);
-        if (resumeMs > 0) pendingSeekMs = resumeMs;   // STATE_READY 起播后跳到上次观看位置
+        // 上次从历史续播进来后 2 秒内返回退出了：这次忽略云端旧进度，从头播
+        String resetKey = historyResetKey();
+        boolean forceRestart = !TextUtils.isEmpty(resetKey)
+                && "1".equals(Sp.get(resetKey, ""));
+        if (forceRestart) {
+            Sp.put(resetKey, "");
+            resumeMs = 0;
+        }
+        if (resumeMs > 0) {
+            pendingSeekMs = resumeMs;   // STATE_READY 起播后跳到上次观看位置
+            historyResumePending = true;
+        }
 
         // 解码方式：主页「设置」或播放菜单里改过就记住；没改过按构建默认
         // （默认 AVC，-Pcodec=hevc 出默认 HEVC 版，与 BuildConfig.PREFER_HEVC 一致）
@@ -434,23 +461,38 @@ public class PlayerActivity extends AppCompatActivity {
         historyHandler.removeCallbacks(historyTick);
     }
 
-    /** 把当前进度上报一次（后台线程，失败静默，不影响播放） */
-    private void reportProgress() {
-        if (player == null || !prepared) return;
-        long posMs = player.getCurrentPosition();
-        if (posMs <= 0) return;
-        final long sec = posMs / 1000;
+    private String historyResetKey() {
+        if (!TextUtils.isEmpty(bvid)) {
+            return "hist_reset_" + bvid + (cid > 0 ? "_" + cid : "");
+        }
+        if (epId > 0) return "hist_reset_ep_" + epId;
+        return "";
+    }
+
+    /** 把指定秒数上报一次（后台线程，失败静默，不影响播放） */
+    private void reportProgressSec(long sec) {
+        if (MODE_LIVE.equals(mode) || !Sp.isLogin()) return;
         final long aid = historyAid;
         final long c = cid;
         final long ep = epId;
+        if (aid <= 0 && ep <= 0) return;
+        final long safeSec = Math.max(0, sec);
         // 走后台专用线程：上报失败要重试好几秒，不能占着列表/取流的线程
         Async.fire(new Async.Task<Void>() {
             @Override
             public Void run() throws Exception {
-                BiliApi.reportHistory(aid, c, ep, sec);
+                BiliApi.reportHistory(aid, c, ep, safeSec);
                 return null;
             }
         });
+    }
+
+    /** 把当前进度上报一次 */
+    private void reportProgress() {
+        if (player == null || !prepared) return;
+        long posMs = player.getCurrentPosition();
+        if (posMs <= 0) return;
+        reportProgressSec(posMs / 1000);
     }
 
     private void startDmLoop() {
@@ -466,15 +508,20 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void tick(long frameTimeNanos) {
         if (player == null) return;
-        final long pos;
+        final long actualPos;
         if (MODE_LIVE.equals(mode)) {
-            pos = android.os.SystemClock.elapsedRealtime() - liveClockStart;
+            actualPos = android.os.SystemClock.elapsedRealtime() - liveClockStart;
         } else {
-            pos = player.getCurrentPosition();
+            actualPos = player.getCurrentPosition();
         }
-        if (danmakuView != null) danmakuView.update(pos);
-        updateBottomProgress(pos);
-        updateTimeText(pos);
+        long displayPos = actualPos;
+        if (keySeekActive) {
+            updateKeySeekPreview(false);
+            displayPos = keySeekPreviewPos;
+        }
+        if (danmakuView != null) danmakuView.update(actualPos);
+        updateBottomProgress(displayPos);
+        updateTimeText(displayPos);
         updateClock();
         updatePauseMark();
         // 控制条关了之后自带的缓冲圈也没了，这里自己补一个。
@@ -592,6 +639,16 @@ public class PlayerActivity extends AppCompatActivity {
                 : (player == null ? 0 : player.getDuration());
         if (dur <= 0 || !prepared || player == null) {
             if (timeText.getVisibility() != View.GONE) timeText.setVisibility(View.GONE);
+            return;
+        }
+        // 遥控器长按快进中：显示预览目标位置，而不是当前实际播放位置
+        if (keySeekActive) {
+            long s = keySeekPreviewPos / 1000;
+            if (s != timeShownSec) {
+                timeShownSec = s;
+                timeText.setText(fmtMinSec(s) + " / " + fmtMinSec(dur / 1000));
+            }
+            if (timeText.getVisibility() != View.VISIBLE) timeText.setVisibility(View.VISIBLE);
             return;
         }
         // 触摸拖动进度条中：显示的是手指指向的位置，不是当前播放位置
@@ -1152,6 +1209,10 @@ public class PlayerActivity extends AppCompatActivity {
         noDolby = false;
         decoderFallback = 0;            // 新的一条流重新给 HEVC 一次机会
         pendingSeekMs = -1;             // 换 P / 换视频从头播，别把上一条的进度带过来
+        historyResumePending = false;
+        historyResumeApplied = false;
+        historyResumeAppliedAt = 0;
+        resetHistoryOnExit = false;
         prepared = false;
         currentVideoQn = DEFAULT_VIDEO_QN;
         videoQns.clear();
@@ -1183,6 +1244,10 @@ public class PlayerActivity extends AppCompatActivity {
         noDolby = false;
         decoderFallback = 0;            // 新的一条流重新给 HEVC 一次机会
         pendingSeekMs = -1;             // 换 P / 换视频从头播，别把上一条的进度带过来
+        historyResumePending = false;
+        historyResumeApplied = false;
+        historyResumeAppliedAt = 0;
+        resetHistoryOnExit = false;
         prepared = false;
         currentVideoQn = DEFAULT_VIDEO_QN;
         videoQns.clear();
@@ -1332,6 +1397,11 @@ public class PlayerActivity extends AppCompatActivity {
                         long dur = player.getDuration();
                         if (dur > 0 && p > dur - 1500) p = Math.max(0, dur - 1500);
                         player.seekTo(p);
+                        if (historyResumePending) {
+                            historyResumePending = false;
+                            historyResumeApplied = true;
+                            historyResumeAppliedAt = android.os.SystemClock.elapsedRealtime();
+                        }
                         android.util.Log.i("BiliTV", "seek back to " + p + " after reload");
                     }
                     // 连播 10 秒 = 这条流用当前解码方式站得住，把「异常退出」标记撤掉。
@@ -1485,6 +1555,7 @@ public class PlayerActivity extends AppCompatActivity {
      * 取流那 5~15 秒里用户只会觉得「按什么都没反应」。
      */
     private void stopForReload() {
+        cancelKeySeek();
         if (player != null) {
             player.setPlayWhenReady(false);
             player.stop();
@@ -2279,16 +2350,93 @@ public class PlayerActivity extends AppCompatActivity {
         showNextPanel("播放列表");
     }
 
-    /**
-     * 遥控器左右键步长：按下时 15 秒；一直按住不放超过 5 秒后，后续每一下改跳 60 秒。
-     * 长按产生的重复事件 downTime 是最初按下的时刻，eventTime 是当前这一下的时刻。
-     */
-    private long keySeekStep(KeyEvent event) {
-        if (event != null && event.getDownTime() > 0) {
-            long held = event.getEventTime() - event.getDownTime();
-            if (held >= KEY_SEEK_LONG_AFTER_MS) return KEY_SEEK_LONG_STEP;
+    // ================= 遥控器长按快进：预览 + 分段加速 =================
+
+    /** 长按时间对应的预览偏移量（毫秒）。
+     *  0~2 秒：30 秒/秒；2~5 秒：60 秒/秒；5 秒后：120 秒/秒。
+     *  按视频总时长封顶速度：≤10 分钟最高 30 秒/秒，10~30 分钟最高 60 秒/秒，更长才到 120 秒/秒。
+     *  最短保持单击步长 10 秒。 */
+    private static long keySeekOffsetFor(long heldMs, long durationMs) {
+        long maxRate;
+        if (durationMs > 0 && durationMs <= 10 * 60_000L) {
+            maxRate = 30;
+        } else if (durationMs > 0 && durationMs <= 30 * 60_000L) {
+            maxRate = 60;
+        } else {
+            maxRate = 120;
         }
-        return KEY_SEEK_STEP;
+        long offset = Math.min(Math.max(0, heldMs), 2_000) * 30;
+        long second = Math.min(Math.max(heldMs - 2_000, 0), 3_000);
+        offset += second * Math.min(60, maxRate);
+        long third = Math.max(heldMs - 5_000, 0);
+        offset += third * maxRate;
+        if (offset < KEY_SEEK_TAP_STEP) offset = KEY_SEEK_TAP_STEP;
+        return offset;
+    }
+
+    private String keySeekDeltaText(long deltaMs) {
+        long sec = Math.max(0, deltaMs) / 1000;
+        if (sec < 60) return sec + " 秒";
+        return fmtMinSec(sec);
+    }
+
+    private void updateKeySeekPreview(boolean force) {
+        if (!keySeekActive || player == null) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (!force && keySeekLastUiAt > 0 && now - keySeekLastUiAt < KEY_SEEK_UI_INTERVAL_MS) {
+            return;
+        }
+        keySeekLastUiAt = now;
+        long dur = player.getDuration();
+        if (dur <= 0) dur = totalDurationMs;
+        long held = Math.max(0, now - keySeekDownAt);
+        long offset = keySeekOffsetFor(held, dur);
+        long target = keySeekStartPos + keySeekDir * offset;
+        if (target < 0) target = 0;
+        if (dur > 0 && target > dur) target = dur;
+        keySeekPreviewPos = target;
+        long delta = target - keySeekStartPos;
+        String text = (delta >= 0 ? "快进 " : "快退 ") + keySeekDeltaText(Math.abs(delta));
+        if (!text.equals(keySeekHudText)) {
+            keySeekHudText = text;
+            showHud(text);
+        }
+    }
+
+    private void startKeySeek(int dir) {
+        if (!prepared || player == null || MODE_LIVE.equals(mode)) return;
+        long dur = player.getDuration();
+        if (dur <= 0) dur = totalDurationMs;
+        long pos = Math.max(0, player.getCurrentPosition());
+        if (dur > 0 && pos > dur) pos = dur;
+        keySeekActive = true;
+        keySeekDir = dir;
+        keySeekStartPos = pos;
+        keySeekPreviewPos = pos;
+        keySeekDownAt = android.os.SystemClock.elapsedRealtime();
+        keySeekLastUiAt = 0;
+        keySeekHudText = "";
+        updateKeySeekPreview(true);
+    }
+
+    private void finishKeySeek() {
+        if (!keySeekActive) return;
+        updateKeySeekPreview(true);
+        long target = keySeekPreviewPos;
+        long delta = target - keySeekStartPos;
+        keySeekActive = false;
+        keySeekHudText = "";
+        if (player != null && prepared) {
+            player.seekTo(target);
+        }
+        timeShowUntil = android.os.SystemClock.elapsedRealtime() + 3_000;
+        showHud((delta >= 0 ? "快进 " : "快退 ") + keySeekDeltaText(Math.abs(delta)));
+    }
+
+    private void cancelKeySeek() {
+        keySeekActive = false;
+        keySeekDir = 0;
+        keySeekHudText = "";
     }
 
     // ================= 遥控器 =================
@@ -2341,24 +2489,14 @@ public class PlayerActivity extends AppCompatActivity {
             case KeyEvent.KEYCODE_DPAD_RIGHT:
             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: {
                 if (!prepared || MODE_LIVE.equals(mode)) return true;
-                long step = keySeekStep(event);
-                long pos = player.getCurrentPosition() + step;
-                long dur = player.getDuration();
-                if (dur > 0 && pos > dur) pos = dur;
-                player.seekTo(pos);
-                timeShowUntil = android.os.SystemClock.elapsedRealtime() + 3_000;
-                showHud(step >= KEY_SEEK_LONG_STEP ? "快进 60 秒" : "快进 15 秒");
+                // 首次按下进入预览；长按的重复事件不重复触发，由 tick() 按按住时间推进预览
+                if (!keySeekActive && event.getRepeatCount() == 0) startKeySeek(1);
                 return true;
             }
             case KeyEvent.KEYCODE_DPAD_LEFT:
             case KeyEvent.KEYCODE_MEDIA_REWIND: {
                 if (!prepared || MODE_LIVE.equals(mode)) return true;
-                long step = keySeekStep(event);
-                long pos = player.getCurrentPosition() - step;
-                if (pos < 0) pos = 0;
-                player.seekTo(pos);
-                timeShowUntil = android.os.SystemClock.elapsedRealtime() + 3_000;
-                showHud(step >= KEY_SEEK_LONG_STEP ? "快退 60 秒" : "快退 15 秒");
+                if (!keySeekActive && event.getRepeatCount() == 0) startKeySeek(-1);
                 return true;
             }
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: {
@@ -2416,6 +2554,13 @@ public class PlayerActivity extends AppCompatActivity {
                 // 2 秒内连按两次返回键才退出，单次只提示
                 long now = android.os.SystemClock.elapsedRealtime();
                 if (now - lastBackAt <= 2000) {
+                    // 从历史自动定位到上次进度后，2 秒内直接返回退出：清进度，下次从头播
+                    if (historyResumeApplied && !resetHistoryOnExit
+                            && now - historyResumeAppliedAt <= 2000) {
+                        resetHistoryOnExit = true;
+                        String key = historyResetKey();
+                        if (!TextUtils.isEmpty(key)) Sp.put(key, "1");
+                    }
                     finish();
                     Anim.close(this, Anim.NONE);
                     return true;
@@ -2428,6 +2573,25 @@ public class PlayerActivity extends AppCompatActivity {
                 break;
         }
         return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (keySeekActive) {
+            int dir = 0;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+                dir = 1;
+            } else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
+                dir = -1;
+            }
+            if (dir == keySeekDir) {
+                finishKeySeek();
+                return true;
+            }
+        }
+        return super.onKeyUp(keyCode, event);
     }
 
     // ================= 播放设置面板（菜单键） =================
@@ -2663,14 +2827,21 @@ public class PlayerActivity extends AppCompatActivity {
     protected void onPause() {
         super.onPause();
         foreground = false;
+        cancelKeySeek();
         stopAutoNext();
         // 触摸手势的延时任务（单击判定 / 长按判定）别在后台偷偷放出来
         cancelSingleTap();
         cancelLongPress();
         doubleTapPending = false;
-        // 切后台 / 退出前把进度写进历史记录
-        reportProgress();
-        stopHistoryReport();
+        // 切后台 / 退出前把进度写进历史记录；快速返回退出时清成 0
+        if (resetHistoryOnExit) {
+            resetHistoryOnExit = false;
+            stopHistoryReport();
+            reportProgressSec(0);
+        } else {
+            reportProgress();
+            stopHistoryReport();
+        }
         stopDmLoop();
         if (player != null) player.setPlayWhenReady(false);
         stopLiveDanmaku();

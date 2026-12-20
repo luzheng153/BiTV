@@ -128,42 +128,13 @@ public class BiliApi {
         return new String(b);
     }
 
-    /** App 端首页推荐：https://app.bilibili.com/x/v2/feed/index */
+    /** App 端首页推荐：https://app.bilibili.com/x/v2/feed/index
+     *  接口一页约 10 个视频，这里按 idx 续拉凑满 20 个（最多 4 次请求）。 */
     private static Page recommendApp(int freshIdx) throws Exception {
-        Map<String, String> p = new HashMap<>();
-        p.put("build", "8430300");
-        p.put("c_locale", "zh_CN");
-        p.put("channel", "master");
-        p.put("column", "2");
-        p.put("device", "phone");
-        p.put("device_name", "android");
-        p.put("device_type", "0");
-        p.put("disable_rcmd", "0");
-        p.put("flush", "8");
-        p.put("fnval", "976");
-        p.put("fnver", "0");
-        p.put("force_host", "2");
-        p.put("fourk", "1");
-        p.put("guidance", "1");
-        p.put("https_url_req", "1");
-        p.put("idx", String.valueOf(Math.max(0, freshIdx - 1)));
-        p.put("mobi_app", "android_i");
-        p.put("network", "wifi");
-        p.put("platform", "android");
-        p.put("player_net", "1");
-        p.put("pull", freshIdx <= 1 ? "true" : "false");
-        p.put("qn", "32");
-        p.put("recsys_mode", "0");
-        p.put("s_locale", "zh_CN");
-        p.put("splash_id", "");
-        p.put("statistics", "{\"appId\":1,\"platform\":3,\"version\":\"8.43.0\",\"abtest\":\"\"}");
-        p.put("voice_balance", "0");
-
-        StringBuilder sb = new StringBuilder("https://app.bilibili.com/x/v2/feed/index?");
-        for (Map.Entry<String, String> e : p.entrySet()) {
-            sb.append(java.net.URLEncoder.encode(e.getKey(), "UTF-8")).append('=')
-                    .append(java.net.URLEncoder.encode(e.getValue(), "UTF-8")).append('&');
-        }
+        final int targetCount = 20;
+        final int maxRequests = 4;
+        Page page = new Page();
+        java.util.Set<String> seenBvids = new java.util.HashSet<>();
 
         Map<String, String> h = new HashMap<>();
         h.put("User-Agent", "Mozilla/5.0 BiliDroid/2.0.1 (bbcallen@gmail.com) os/android "
@@ -177,109 +148,169 @@ public class BiliApi {
         h.put("app-key", "android_hd");
         h.put("x-bili-trace-id", "11111111111111111111111111111111:1111111111111111:0:0");
 
-        JSONObject o = new JSONObject(Http.getWithHeaders(sb.toString(), REF_WWW, h));
-        if (o.optInt("code") != 0) {
-            throw new Exception(o.optString("message", "App 推荐接口错误"));
-        }
-        JSONObject data = o.optJSONObject("data");
-        JSONArray arr = data == null ? null : data.optJSONArray("items");
-        Page page = new Page();
-        if (arr != null) {
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject it = arr.getJSONObject(i);
-                String gotoName = it.optString("card_goto");
-                if (TextUtils.isEmpty(gotoName)) gotoName = it.optString("goto");
-                if (!"av".equals(gotoName) || it.optJSONObject("ad_info") != null) continue;
-                JSONObject pa = it.optJSONObject("player_args");
-                long aid = pa != null ? pa.optLong("aid") : it.optLong("param");
-                String bvid = it.optString("bvid");
-                if (TextUtils.isEmpty(bvid) && aid > 0) bvid = av2bv(aid);
-                if (TextUtils.isEmpty(bvid)) continue;
+        int used = 0;
+        for (int req = 0; req < maxRequests && page.items.size() < targetCount; req++) {
+            int curFresh = freshIdx + req;
+            Map<String, String> p = new HashMap<>();
+            p.put("build", "8430300");
+            p.put("c_locale", "zh_CN");
+            p.put("channel", "master");
+            p.put("column", "2");
+            p.put("device", "phone");
+            p.put("device_name", "android");
+            p.put("device_type", "0");
+            p.put("disable_rcmd", "0");
+            p.put("flush", "8");
+            p.put("fnval", "976");
+            p.put("fnver", "0");
+            p.put("force_host", "2");
+            p.put("fourk", "1");
+            p.put("guidance", "1");
+            p.put("https_url_req", "1");
+            p.put("idx", String.valueOf(Math.max(0, curFresh - 1)));
+            p.put("mobi_app", "android_i");
+            p.put("network", "wifi");
+            p.put("platform", "android");
+            p.put("player_net", "1");
+            p.put("pull", (freshIdx <= 1 && req == 0) ? "true" : "false");
+            p.put("qn", "32");
+            p.put("recsys_mode", "0");
+            p.put("s_locale", "zh_CN");
+            p.put("splash_id", "");
+            p.put("statistics", "{\"appId\":1,\"platform\":3,\"version\":\"8.43.0\",\"abtest\":\"\"}");
+            p.put("voice_balance", "0");
 
-                CardItem c = new CardItem();
-                c.type = CardItem.TYPE_VIDEO;
-                c.bvid = bvid;
-                c.title = it.optString("title");
-                c.cover = fixPic(it.optString("cover"));
-                JSONObject args = it.optJSONObject("args");
-                c.author = args != null ? args.optString("up_name") : "";
-                c.mid = args != null ? args.optLong("up_id") : 0;
-                // App 流给的是已格式化的播放量文本（如 5.9万）
-                String view = it.optString("cover_left_text_1");
-                c.duration = (TextUtils.isEmpty(view) ? "" : view) + "次观看";
-                long dur = pa != null ? pa.optLong("duration") : 0;
-                c.badge = dur > 0 ? formatDuration(dur) : it.optString("cover_right_text");
-                page.items.add(c);
+            StringBuilder sb = new StringBuilder("https://app.bilibili.com/x/v2/feed/index?");
+            for (Map.Entry<String, String> e : p.entrySet()) {
+                sb.append(java.net.URLEncoder.encode(e.getKey(), "UTF-8")).append('=')
+                        .append(java.net.URLEncoder.encode(e.getValue(), "UTF-8")).append('&');
+            }
+
+            try {
+                JSONObject o = new JSONObject(Http.getWithHeaders(sb.toString(), REF_WWW, h));
+                if (o.optInt("code") != 0) {
+                    throw new Exception(o.optString("message", "App 推荐接口错误"));
+                }
+                JSONObject data = o.optJSONObject("data");
+                JSONArray arr = data == null ? null : data.optJSONArray("items");
+                used = req + 1;
+                if (arr == null || arr.length() == 0) break;
+                for (int i = 0; i < arr.length() && page.items.size() < targetCount; i++) {
+                    JSONObject it = arr.getJSONObject(i);
+                    String gotoName = it.optString("card_goto");
+                    if (TextUtils.isEmpty(gotoName)) gotoName = it.optString("goto");
+                    if (!"av".equals(gotoName) || it.optJSONObject("ad_info") != null) continue;
+                    JSONObject pa = it.optJSONObject("player_args");
+                    long aid = pa != null ? pa.optLong("aid") : it.optLong("param");
+                    String bvid = it.optString("bvid");
+                    if (TextUtils.isEmpty(bvid) && aid > 0) bvid = av2bv(aid);
+                    if (TextUtils.isEmpty(bvid) || !seenBvids.add(bvid)) continue;
+
+                    CardItem c = new CardItem();
+                    c.type = CardItem.TYPE_VIDEO;
+                    c.bvid = bvid;
+                    c.title = it.optString("title");
+                    c.cover = fixPic(it.optString("cover"));
+                    JSONObject args = it.optJSONObject("args");
+                    c.author = args != null ? args.optString("up_name") : "";
+                    c.mid = args != null ? args.optLong("up_id") : 0;
+                    // App 流给的是已格式化的播放量文本（如 5.9万）
+                    String view = it.optString("cover_left_text_1");
+                    c.duration = (TextUtils.isEmpty(view) ? "" : view) + "次观看";
+                    long dur = pa != null ? pa.optLong("duration") : 0;
+                    c.badge = dur > 0 ? formatDuration(dur) : it.optString("cover_right_text");
+                    page.items.add(c);
+                }
+            } catch (Exception e) {
+                // 首次请求失败照常抛错（上层会退回 Web 源）；续拉失败时保留已取到的视频
+                if (req == 0) throw e;
+                break;
             }
         }
         page.hasMore = page.items.size() >= 6;
+        page.nextPage = freshIdx + Math.max(1, used);
         return page;
     }
 
-    /** Web / 桌面端首页推荐：同一个 WBI 接口，参数组合不同 */
+    /** Web / 桌面端首页推荐：同一个 WBI 接口，参数组合不同。
+     *  过滤广告 / 直播 / 番剧后不足 20 个时自动续拉下一页。 */
     private static Page recommendWeb(int freshIdx, boolean desktop) throws Exception {
-        Map<String, String> p = new HashMap<>();
-        if (desktop) {
-            // PiliPlus PR #3463：官方 Windows 客户端首页参数
-            p.put("plat", "1");
-            p.put("feed_version", "V1");
-            p.put("ps", "30");
-            p.put("fresh_idx", String.valueOf(freshIdx));
-            p.put("fresh_type", freshIdx <= 1 ? "0" : "4");
-            p.put("x_num", "3");
-            p.put("y_num", "4");
-            p.put("pc_wx_install", "0");
-            p.put("pc_wx_gm_install", "0");
-        } else {
-            p.put("version", "1");
-            p.put("feed_version", "V8");
-            p.put("homepage_ver", "1");
-            p.put("ps", "20");
-            p.put("fresh_idx", String.valueOf(freshIdx));
-            p.put("brush", String.valueOf(freshIdx));
-            p.put("fresh_type", "4");
-            p.put("y_num", "3");
-            p.put("web_location", "1430650");
-        }
-        String url = signedUrl(API + "/x/web-interface/wbi/index/top/feed/rcmd", p);
-
-        JSONObject o = getJson(url, REF_WWW);
-        JSONArray arr = o.getJSONObject("data").optJSONArray("item");
+        final int targetCount = 20;
+        final int maxRequests = 2;
         Page page = new Page();
-        if (arr != null) {
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject it = arr.getJSONObject(i);
-                // 只保留普通视频，跳过广告/直播/番剧跳转
-                if (!"av".equals(it.optString("goto"))) continue;
-                if (it.optJSONObject("ad_info") != null) continue;
+        java.util.Set<String> seenBvids = new java.util.HashSet<>();
+        int used = 0;
+        for (int req = 0; req < maxRequests && page.items.size() < targetCount; req++) {
+            int curFresh = freshIdx + req;
+            Map<String, String> p = new HashMap<>();
+            if (desktop) {
+                // PiliPlus PR #3463：官方 Windows 客户端首页参数
+                p.put("plat", "1");
+                p.put("feed_version", "V1");
+                p.put("ps", "30");
+                p.put("fresh_idx", String.valueOf(curFresh));
+                p.put("fresh_type", curFresh <= 1 ? "0" : "4");
+                p.put("x_num", "3");
+                p.put("y_num", "4");
+                p.put("pc_wx_install", "0");
+                p.put("pc_wx_gm_install", "0");
+            } else {
+                p.put("version", "1");
+                p.put("feed_version", "V8");
+                p.put("homepage_ver", "1");
+                p.put("ps", "20");
+                p.put("fresh_idx", String.valueOf(curFresh));
+                p.put("brush", String.valueOf(curFresh));
+                p.put("fresh_type", "4");
+                p.put("y_num", "3");
+                p.put("web_location", "1430650");
+            }
+            String url = signedUrl(API + "/x/web-interface/wbi/index/top/feed/rcmd", p);
+            try {
+                JSONObject o = getJson(url, REF_WWW);
+                JSONArray arr = o.getJSONObject("data").optJSONArray("item");
+                used = req + 1;
+                if (arr == null || arr.length() == 0) break;
+                for (int i = 0; i < arr.length() && page.items.size() < targetCount; i++) {
+                    JSONObject it = arr.getJSONObject(i);
+                    // 只保留普通视频，跳过广告/直播/番剧跳转
+                    if (!"av".equals(it.optString("goto"))) continue;
+                    if (it.optJSONObject("ad_info") != null) continue;
 
-                CardItem c = new CardItem();
-                c.type = CardItem.TYPE_VIDEO;
-                c.bvid = it.optString("bvid");
-                c.title = it.optString("title");
-                c.cover = fixPic(it.optString("pic"));
-                JSONObject owner = it.optJSONObject("owner");
-                c.author = owner != null ? owner.optString("name") : "";
-                c.mid = owner != null ? owner.optLong("mid") : 0;
-                JSONObject stat = it.optJSONObject("stat");
-                long view = stat != null ? stat.optLong("view") : 0;
-                c.duration = formatCount(view) + "次观看";
-                long dur = it.optLong("duration", 0);
-                c.badge = formatDuration(dur);
-                if (TextUtils.isEmpty(c.bvid)) continue;
-                page.items.add(c);
+                    String bvid = it.optString("bvid");
+                    if (TextUtils.isEmpty(bvid) || !seenBvids.add(bvid)) continue;
+                    CardItem c = new CardItem();
+                    c.type = CardItem.TYPE_VIDEO;
+                    c.bvid = bvid;
+                    c.title = it.optString("title");
+                    c.cover = fixPic(it.optString("pic"));
+                    JSONObject owner = it.optJSONObject("owner");
+                    c.author = owner != null ? owner.optString("name") : "";
+                    c.mid = owner != null ? owner.optLong("mid") : 0;
+                    JSONObject stat = it.optJSONObject("stat");
+                    long view = stat != null ? stat.optLong("view") : 0;
+                    c.duration = formatCount(view) + "次观看";
+                    long dur = it.optLong("duration", 0);
+                    c.badge = formatDuration(dur);
+                    page.items.add(c);
+                }
+            } catch (Exception e) {
+                // 首次请求失败照常抛错；续拉失败时保留已取到的视频
+                if (req == 0) throw e;
+                break;
             }
         }
         page.hasMore = page.items.size() >= 6;
+        page.nextPage = freshIdx + Math.max(1, used);
         return page;
     }
 
     // ================= 动态 =================
 
     public static Page dynamic(String offset) throws Exception {
-        // 动态接口一页通常返回 12~20 条动态，但其中混有纯文字、图文、转发、直播等非投稿视频，
-        // 过滤后视频常常不足 12 个。这里自动用 offset 续拉下一页，凑满 12 个投稿视频为止
-        // （或没有更多数据）。最多续拉 6 页，避免极端情况下空页/风控时无限请求。
+        // 直接请求「视频投稿」动态（type=video）：接口一页通常返回约 20 个 MAJOR_TYPE_ARCHIVE 投稿，
+        // 不再混入纯文字 / 图文 / 直播；每页取 12 个，若某页数量不足仍自动按 offset 续拉，
+        // 最多续拉 6 页，避免极端情况下空页/风控时无限请求。
         final int targetCount = 12;
         final int maxRequests = 6;
         Page page = new Page();
@@ -289,7 +320,7 @@ public class BiliApi {
 
         for (int req = 0; req < maxRequests && page.items.size() < targetCount && hasMore; req++) {
             Map<String, String> p = new HashMap<>();
-            p.put("type", "all");
+            p.put("type", "video");
             p.put("page", "1");
             p.put("offset", curOffset);
             p.put("features", "itemOpusStyle,listOnlyfans,opusBigCover,onlyfansVote,decorationCard,"

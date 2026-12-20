@@ -129,9 +129,9 @@ public class BiliApi {
     }
 
     /** App 端首页推荐：https://app.bilibili.com/x/v2/feed/index
-     *  接口一页约 10 个视频，这里按 idx 续拉凑满 20 个（最多 4 次请求）。 */
+     *  接口一页约 10 个视频，这里按 idx 续拉凑满 12 个（最多 4 次请求）。 */
     private static Page recommendApp(int freshIdx) throws Exception {
-        final int targetCount = 20;
+        final int targetCount = 12;
         final int maxRequests = 4;
         Page page = new Page();
         java.util.Set<String> seenBvids = new java.util.HashSet<>();
@@ -233,9 +233,9 @@ public class BiliApi {
     }
 
     /** Web / 桌面端首页推荐：同一个 WBI 接口，参数组合不同。
-     *  过滤广告 / 直播 / 番剧后不足 20 个时自动续拉下一页。 */
+     *  过滤广告 / 直播 / 番剧后不足 12 个时自动续拉下一页。 */
     private static Page recommendWeb(int freshIdx, boolean desktop) throws Exception {
-        final int targetCount = 20;
+        final int targetCount = 12;
         final int maxRequests = 2;
         Page page = new Page();
         java.util.Set<String> seenBvids = new java.util.HashSet<>();

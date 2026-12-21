@@ -1,4 +1,4 @@
-# BiTV
+# BiTV-AndroidTV
 
 小米盒子4（Android 6.0.1 / Amlogic S905L）专用的 B 站第三方客户端，为**遥控器**设计，无广告、无投屏壳。
 

@@ -40,6 +40,8 @@ public class LoginActivity extends AppCompatActivity {
     private boolean polling = false;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable pollTask;
+    private Async.Job qrJob;
+    private Async.Job pollJob;
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -66,8 +68,9 @@ public class LoginActivity extends AppCompatActivity {
 
     private void requestQr() {
         stopPoll();
+        if (qrJob != null) qrJob.cancel();
         statusText.setText(R.string.login_hint);
-        Async.go(new Async.Task<BiliApi.QrCode>() {
+        qrJob = Async.go(this, new Async.Task<BiliApi.QrCode>() {
             @Override
             public BiliApi.QrCode run() throws Exception {
                 return BiliApi.qrGenerate();
@@ -99,7 +102,8 @@ public class LoginActivity extends AppCompatActivity {
             @Override
             public void run() {
                 if (!polling || isFinishing() || isDestroyed()) return;
-                Async.go(new Async.Task<BiliApi.QrStatus>() {
+                if (pollJob != null) pollJob.cancel();
+                pollJob = Async.go(LoginActivity.this, new Async.Task<BiliApi.QrStatus>() {
                     @Override
                     public BiliApi.QrStatus run() throws Exception {
                         return BiliApi.qrPoll(qrKey);
@@ -161,11 +165,19 @@ public class LoginActivity extends AppCompatActivity {
     private void stopPoll() {
         polling = false;
         if (pollTask != null) handler.removeCallbacks(pollTask);
+        if (pollJob != null) {
+            pollJob.cancel();
+            pollJob = null;
+        }
     }
 
     @Override
     protected void onDestroy() {
         stopPoll();
+        if (qrJob != null) {
+            qrJob.cancel();
+            qrJob = null;
+        }
         handler.removeCallbacksAndMessages(null);   // 撤掉登录成功后延迟 800ms 的返回
         super.onDestroy();
     }

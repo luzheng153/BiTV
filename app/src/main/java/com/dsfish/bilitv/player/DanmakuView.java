@@ -93,6 +93,8 @@ public class DanmakuView extends View {
             java.util.concurrent.Executors.newSingleThreadExecutor();
     private final java.util.Set<String> queued =
             java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+    /** 每次清缓存递增；排队中的预渲染任务凭它判断结果是否已过期，避免清完又被写回 LRU */
+    private volatile int cacheEpoch = 0;
     /** 预渲染线程专用的画笔（Paint 不是线程安全的，不能和 UI 线程共用） */
     private final Paint bgFill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bgStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -269,23 +271,25 @@ public class DanmakuView extends View {
             }
             Bitmap hit = cache.get(key);
             if (hit != null && !hit.isRecycled()) continue;
-            if (!queued.add(key)) continue;
+            final int epoch = cacheEpoch;
+            final String queueKey = epoch + "|" + key;
+            if (!queued.add(queueKey)) continue;
             done++;
             try {
                 prefetcher.execute(new Runnable() {
                     @Override
                     public void run() {
                         try {
-                            rasterize(text, color, bgFill, bgStroke);
+                            rasterize(text, color, bgFill, bgStroke, epoch);
                         } catch (Throwable ignored) {
                             // 预渲染失败无所谓，上屏时会同步补画
                         } finally {
-                            queued.remove(key);
+                            queued.remove(queueKey);
                         }
                     }
                 });
             } catch (Exception e) {
-                queued.remove(key);
+                queued.remove(queueKey);
             }
         }
     }
@@ -336,6 +340,11 @@ public class DanmakuView extends View {
     }
 
     private Bitmap rasterize(String text, int color, Paint fp, Paint sp) {
+        return rasterize(text, color, fp, sp, cacheEpoch);
+    }
+
+    private Bitmap rasterize(String text, int color, Paint fp, Paint sp, int epoch) {
+        if (epoch != cacheEpoch) return null;
         String key = keyOf(text, color);
         Bitmap hit = cache.get(key);
         if (hit != null && !hit.isRecycled()) return hit;
@@ -379,12 +388,17 @@ public class DanmakuView extends View {
         // 先描黑边再填色，白色弹幕在亮画面上也能看清
         c.drawText(text, pad, baseline, st);
         c.drawText(text, pad, baseline, f);
+        // 绘制期间缓存可能被 applySettings / releaseCache / onSizeChanged 清过：
+        // UI 线程调用时 epoch 不会变；预渲染任务过期就丢掉，不写回缓存
+        if (epoch != cacheEpoch) return null;
         cache.put(key, bmp);
         return bmp;
     }
 
     private void dropCache() {
+        cacheEpoch++;
         cache.evictAll();
+        queued.clear();
     }
 
     /**

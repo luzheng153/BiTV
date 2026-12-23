@@ -55,6 +55,9 @@ public class SpaceActivity extends AppCompatActivity {
     private boolean loading = false;
     private boolean hasMore = true;
     private boolean firstLoad = true;
+    private Async.Job upInfoJob;
+    private Async.Job liveStatusJob;
+    private Async.Job listJob;
 
     public static void start(Context c, long mid, String name) {
         if (mid <= 0) {
@@ -141,7 +144,8 @@ public class SpaceActivity extends AppCompatActivity {
     }
 
     private void loadUpInfo() {
-        Async.go(new Async.Task<BiliApi.Up>() {
+        if (upInfoJob != null) upInfoJob.cancel();
+        upInfoJob = Async.go(this, new Async.Task<BiliApi.Up>() {
             @Override
             public BiliApi.Up run() throws Exception {
                 return BiliApi.upInfo(mid);
@@ -181,7 +185,8 @@ public class SpaceActivity extends AppCompatActivity {
      * 头像本身变成可聚焦、可点击的入口，点一下直接进直播间。
      */
     private void loadLiveStatus() {
-        Async.go(new Async.Task<BiliApi.UpLive>() {
+        if (liveStatusJob != null) liveStatusJob.cancel();
+        liveStatusJob = Async.go(this, new Async.Task<BiliApi.UpLive>() {
             @Override
             public BiliApi.UpLive run() throws Exception {
                 return BiliApi.upLiveStatus(mid);
@@ -226,7 +231,8 @@ public class SpaceActivity extends AppCompatActivity {
         if (firstLoad) showEmpty(getString(R.string.loading));
 
         final int pn = pageNo;
-        Async.go(new Async.Task<BiliApi.Page>() {
+        if (listJob != null) listJob.cancel();
+        listJob = Async.go(this, new Async.Task<BiliApi.Page>() {
             @Override
             public BiliApi.Page run() throws Exception {
                 return BiliApi.upVideos(mid, pn);
@@ -257,7 +263,7 @@ public class SpaceActivity extends AppCompatActivity {
                 firstLoad = false;
                 String msg = e.getMessage() == null ? e.toString() : e.getMessage();
                 if (adapter.getItemCount() == 0) {
-                    showEmpty(getString(R.string.load_failed) + "\n" + msg);
+                    showEmpty(UiTexts.loadFailed(SpaceActivity.this, msg));
                 } else {
                     Toast.makeText(SpaceActivity.this, msg, Toast.LENGTH_SHORT).show();
                 }
@@ -308,6 +314,17 @@ public class SpaceActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onDestroy() {
+        if (upInfoJob != null) upInfoJob.cancel();
+        if (liveStatusJob != null) liveStatusJob.cancel();
+        if (listJob != null) listJob.cancel();
+        upInfoJob = null;
+        liveStatusJob = null;
+        listJob = null;
+        super.onDestroy();
+    }
+
+    @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             Anim.backOut(this);
@@ -316,3 +333,5 @@ public class SpaceActivity extends AppCompatActivity {
         return super.onKeyDown(keyCode, event);
     }
 }
+
+

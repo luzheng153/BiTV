@@ -1,7 +1,8 @@
 package com.dsfish.bilitv.util;
 
+import com.dsfish.bilitv.AppLog;
+
 import android.content.Context;
-import android.util.Log;
 
 import java.io.File;
 import java.util.Locale;
@@ -49,10 +50,10 @@ public final class CacheCleaner {
             clear(ctx);
             long after = size(ctx);
             long freed = Math.max(0, before - after);
-            Log.i(TAG, "cache auto clean " + mb(before) + "MB -> " + mb(after) + "MB");
+            AppLog.i(TAG, "cache auto clean " + mb(before) + "MB -> " + mb(after) + "MB");
             return freed;
         } catch (Throwable t) {
-            Log.w(TAG, "cache auto clean failed", t);
+            AppLog.w(TAG, "cache auto clean failed", t);
             return 0;
         }
     }
@@ -117,3 +118,5 @@ public final class CacheCleaner {
         }
     }
 }
+
+

@@ -28,6 +28,29 @@
         android:layout_height="110dp"
         android:layout_gravity="center" />
 
+    <!-- 点播字幕：显示在画面下方居中，不拦焦点、不遮进度条 -->
+    <TextView
+        android:id="@+id/subtitle_text"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="64dp"
+        android:layout_marginLeft="80dp"
+        android:layout_marginRight="80dp"
+        android:paddingLeft="14dp"
+        android:paddingRight="14dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:textSize="24sp"
+        android:lineSpacingExtra="2dp"
+        android:gravity="center"
+        android:maxLines="3"
+        android:textColor="#FFFFFFFF"
+        android:background="@drawable/bg_scrim"
+        android:focusable="false"
+        android:clickable="false"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/info_text"
         android:layout_width="wrap_content"

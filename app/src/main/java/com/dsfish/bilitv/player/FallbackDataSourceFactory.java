@@ -61,13 +61,13 @@ public class FallbackDataSourceFactory implements DataSource.Factory {
                         long len = ds.open(spec);
                         current = ds;
                         if (i != preferred) {
-                            android.util.Log.i("BiliTV", tag + " switch to url #" + i);
+                            com.dsfish.bilitv.AppLog.i("BiliTV", tag + " switch to url #" + i);
                             preferred = i;
                         }
                         return len;
                     } catch (IOException e) {
                         last = e;
-                        android.util.Log.w("BiliTV", tag + " open fail #" + i + " pos="
+                        com.dsfish.bilitv.AppLog.w("BiliTV", tag + " open fail #" + i + " pos="
                                 + dataSpec.position + " : " + e);
                         // 失败的这个 delegate 可能已经建了 socket / 读缓冲，
                         // 不 close 的话每次重试都漏一个连接，长片会耗到连不上
@@ -103,3 +103,4 @@ public class FallbackDataSourceFactory implements DataSource.Factory {
         };
     }
 }
+

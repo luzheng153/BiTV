@@ -12,6 +12,7 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.DecodeFormat;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.request.RequestOptions;
 import com.dsfish.bilitv.R;
@@ -125,7 +126,13 @@ public class CardAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         return data.size();
     }
 
+    /**
+     * 列表封面：在 1080P 四列网格下卡片约 460×260px，动态封面 400×224px，
+     * 按 480×270 采样并使用 RGB_565，避免把 1080P 原图整张解码进内存。
+     */
     private static final RequestOptions IMG_OPT = new RequestOptions()
+            .override(480, 270)
+            .format(DecodeFormat.PREFER_RGB_565)
             .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
             .placeholder(R.drawable.bg_card)
             .error(R.drawable.bg_card);
@@ -172,7 +179,9 @@ public class CardAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     }
 
     static void loadImage(Context c, ImageView iv, String url) {
+        if (c == null || iv == null) return;
         if (TextUtils.isEmpty(url)) {
+            Glide.with(c).clear(iv);
             iv.setImageDrawable(null);
             return;
         }

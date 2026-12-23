@@ -2,20 +2,29 @@ package com.dsfish.bilitv.api;
 
 import android.text.TextUtils;
 
+import com.dsfish.bilitv.util.ActiveCalls;
 import com.dsfish.bilitv.util.Sp;
 
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
+import okhttp3.Call;
+import okhttp3.ConnectionPool;
+import okhttp3.Dns;
 import okhttp3.FormBody;
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
+import java.io.Closeable;
 
 /** HTTP 客户端：统一 UA / Referer / Cookie，buvid 自动生成 */
 public class Http {
@@ -24,19 +33,118 @@ public class Http {
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
                     + "Chrome/120.0.0.0 Safari/537.36";
 
+    /** 默认超时：接口 JSON 请求 */
+    private static final int CONNECT_TIMEOUT_SEC = 12;
+    private static final int READ_TIMEOUT_SEC = 20;
+    private static final int WRITE_TIMEOUT_SEC = 12;
+    /** CDN 探测 / 测速的短超时 */
+    private static final int PROBE_TIMEOUT_SEC = 4;
+    private static final int SPEED_TIMEOUT_SEC = 5;
+
+    /** 全局共享连接池：API、CDN 探测、测速复用同一条 TLS/HTTP 连接，不重复握手 */
+    private static final ConnectionPool SHARED_POOL =
+            new ConnectionPool(5, 5, TimeUnit.MINUTES);
+    /** 全局共享 DNS 缓存：B 站接口与 CDN 域名重复查询直接命中内存 */
+    private static final Dns SHARED_DNS = new DnsCache();
+
     private static OkHttpClient client;
 
     public static synchronized OkHttpClient client() {
         if (client == null) {
-            client = new OkHttpClient.Builder()
-                    .connectTimeout(12, TimeUnit.SECONDS)
-                    .readTimeout(20, TimeUnit.SECONDS)
-                    .writeTimeout(12, TimeUnit.SECONDS)
-                    .followRedirects(true)
-                    .followSslRedirects(true)
-                    .build();
+            client = baseClientBuilder().build();
         }
         return client;
+    }
+
+    private static OkHttpClient webSocketClient;
+
+    /** 直播弹幕 WebSocket：复用统一连接池 / DNS 缓存 / 线程池，只把读超时设为 0（长连接靠业务心跳）。 */
+    public static synchronized OkHttpClient webSocketClient() {
+        if (webSocketClient == null) {
+            webSocketClient = client().newBuilder()
+                    .connectTimeout(10, TimeUnit.SECONDS)
+                    .readTimeout(0, TimeUnit.MILLISECONDS)
+                    .build();
+        }
+        return webSocketClient;
+    }
+
+    /** 所有客户端共用的连接池、DNS 缓存、默认超时与重定向策略。 */
+    private static OkHttpClient.Builder baseClientBuilder() {
+        return new OkHttpClient.Builder()
+                .connectionPool(SHARED_POOL)
+                .dns(SHARED_DNS)
+                .connectTimeout(CONNECT_TIMEOUT_SEC, TimeUnit.SECONDS)
+                .readTimeout(READ_TIMEOUT_SEC, TimeUnit.SECONDS)
+                .writeTimeout(WRITE_TIMEOUT_SEC, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
+                .followRedirects(true)
+                .followSslRedirects(true);
+    }
+
+    /** 网络切换后清空 DNS 与连接池，避免继续复用切网前失效的解析结果和长连接。 */
+    public static synchronized void onNetworkChanged() {
+        if (SHARED_DNS instanceof DnsCache) ((DnsCache) SHARED_DNS).clear();
+        SHARED_POOL.evictAll();
+    }
+
+    /** 带 TTL 的内存 DNS 缓存：避免同一批 CDN 域名反复走系统 DNS。 */
+    private static final class DnsCache implements Dns {
+        private static final long TTL_MS = 3 * 60 * 1000L;
+        private static final int MAX_ENTRIES = 64;
+
+        private static final class Entry {
+            final List<InetAddress> addresses;
+            final long expireAt;
+
+            Entry(List<InetAddress> addresses, long expireAt) {
+                this.addresses = addresses;
+                this.expireAt = expireAt;
+            }
+        }
+
+        private final ConcurrentHashMap<String, Entry> cache = new ConcurrentHashMap<>();
+
+        void clear() {
+            cache.clear();
+        }
+
+        @Override
+        public List<InetAddress> lookup(String hostname) throws UnknownHostException {
+            if (TextUtils.isEmpty(hostname)) {
+                throw new UnknownHostException("hostname == null");
+            }
+            long now = System.currentTimeMillis();
+            Entry hit = cache.get(hostname);
+            if (hit != null && hit.expireAt > now) return hit.addresses;
+            List<InetAddress> resolved = Dns.SYSTEM.lookup(hostname);
+            if (resolved != null && !resolved.isEmpty()) {
+                if (cache.size() >= MAX_ENTRIES) cache.clear();
+                cache.put(hostname, new Entry(new ArrayList<>(resolved), now + TTL_MS));
+            }
+            return resolved;
+        }
+    }
+
+    /** 统一 App 端请求头：UA / Accept / 语言 / Cookie（+ 可选 Referer、Origin）。 */
+    private static Request.Builder apiRequest(String url, String referer, boolean withOrigin) {
+        Request.Builder rb = new Request.Builder()
+                .url(url)
+                .header("User-Agent", UA_PC)
+                .header("Accept", "application/json, text/plain, */*")
+                .header("Accept-Language", "zh-CN,zh;q=0.9")
+                .header("Cookie", cookie());
+        if (!TextUtils.isEmpty(referer)) {
+            rb.header("Referer", referer);
+            if (withOrigin) {
+                try {
+                    HttpUrl u = HttpUrl.parse(referer);
+                    if (u != null) rb.header("Origin", u.scheme() + "://" + u.host());
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return rb;
     }
 
     /** 首次启动生成 buvid3（B 站风控必需） */
@@ -129,7 +237,7 @@ public class Http {
                     }
                 }
             } catch (Exception e) {
-                android.util.Log.w("BiliTV", "decompress failed enc=" + enc + " " + e);
+                com.dsfish.bilitv.AppLog.w("BiliTV", "decompress failed enc=" + enc + " " + e);
             }
             return raw;
         } finally {
@@ -164,13 +272,7 @@ public class Http {
     /** GET JSON 文本（带额外请求头，App 端推荐接口要伪装客户端头） */
     public static String getWithHeaders(String url, String referer,
                                         Map<String, String> extra) throws IOException {
-        Request.Builder rb = new Request.Builder()
-                .url(url)
-                .header("User-Agent", UA_PC)
-                .header("Accept", "application/json, text/plain, */*")
-                .header("Accept-Language", "zh-CN,zh;q=0.9")
-                .header("Cookie", cookie());
-        if (!TextUtils.isEmpty(referer)) rb.header("Referer", referer);
+        Request.Builder rb = apiRequest(url, referer, false);
         if (extra != null) {
             for (Map.Entry<String, String> e : extra.entrySet()) {
                 if (e.getKey() != null && e.getValue() != null) {
@@ -178,7 +280,7 @@ public class Http {
                 }
             }
         }
-        Response resp = client().newCall(rb.build()).execute();
+        Response resp = executeCall(client().newCall(rb.build()));
         try {
             ResponseBody body = resp.body();
             if (!resp.isSuccessful() || body == null) throw new IOException("HTTP " + resp.code());
@@ -205,27 +307,11 @@ public class Http {
 
     /** POST（空表单），退出登录等需要 CSRF 的接口用 */
     public static String post(String url, String referer) throws IOException {
-        Request.Builder rb = new Request.Builder()
-                .url(url)
-                .header("User-Agent", UA_PC)
-                .header("Accept", "application/json, text/plain, */*")
-                .header("Accept-Language", "zh-CN,zh;q=0.9")
-                .header("Cookie", cookie())
+        Request.Builder rb = apiRequest(url, referer, true)
                 .post(new FormBody.Builder().build());
-
-        if (!TextUtils.isEmpty(referer)) {
-            rb.header("Referer", referer);
-            try {
-                HttpUrl u = HttpUrl.parse(referer);
-                if (u != null) {
-                    rb.header("Origin", u.scheme() + "://" + u.host());
-                }
-            } catch (Exception ignored) {
-            }
-        }
-
-        Response resp = client().newCall(rb.build()).execute();
+        Response resp = executeCall(client().newCall(rb.build()));
         try {
+            if (!resp.isSuccessful()) throw new IOException("HTTP " + resp.code());
             ResponseBody body = resp.body();
             if (body == null) return "";
             return body.string();
@@ -243,28 +329,12 @@ public class Http {
             }
         }
 
-        Request.Builder rb = new Request.Builder()
-                .url(url)
-                .header("User-Agent", UA_PC)
-                .header("Accept", "application/json, text/plain, */*")
-                .header("Accept-Language", "zh-CN,zh;q=0.9")
+        Request.Builder rb = apiRequest(url, referer, true)
                 .header("Content-Type", "application/x-www-form-urlencoded")
-                .header("Cookie", cookie())
                 .post(fb.build());
-
-        if (!TextUtils.isEmpty(referer)) {
-            rb.header("Referer", referer);
-            try {
-                HttpUrl u = HttpUrl.parse(referer);
-                if (u != null) {
-                    rb.header("Origin", u.scheme() + "://" + u.host());
-                }
-            } catch (Exception ignored) {
-            }
-        }
-
-        Response resp = client().newCall(rb.build()).execute();
+        Response resp = executeCall(client().newCall(rb.build()));
         try {
+            if (!resp.isSuccessful()) throw new IOException("HTTP " + resp.code());
             ResponseBody body = resp.body();
             if (body == null) return "";
             return body.string();
@@ -273,9 +343,42 @@ public class Http {
         }
     }
 
-    private static OkHttpClient probeClient;
+    private static volatile OkHttpClient probeClient;
+    private static volatile OkHttpClient speedClient;
 
-    private static OkHttpClient speedClient;
+    private static OkHttpClient probeClient() {
+        OkHttpClient c = probeClient;
+        if (c == null) {
+            synchronized (Http.class) {
+                c = probeClient;
+                if (c == null) {
+                    c = baseClientBuilder()
+                            .connectTimeout(PROBE_TIMEOUT_SEC, TimeUnit.SECONDS)
+                            .readTimeout(PROBE_TIMEOUT_SEC, TimeUnit.SECONDS)
+                            .build();
+                    probeClient = c;
+                }
+            }
+        }
+        return c;
+    }
+
+    private static OkHttpClient speedClient() {
+        OkHttpClient c = speedClient;
+        if (c == null) {
+            synchronized (Http.class) {
+                c = speedClient;
+                if (c == null) {
+                    c = baseClientBuilder()
+                            .connectTimeout(SPEED_TIMEOUT_SEC, TimeUnit.SECONDS)
+                            .readTimeout(SPEED_TIMEOUT_SEC, TimeUnit.SECONDS)
+                            .build();
+                    speedClient = c;
+                }
+            }
+        }
+        return c;
+    }
 
     /**
      * CDN 测速：模拟下载一段视频数据来算速度（照 PiliPlus 的 CDN 测速做法）。
@@ -293,14 +396,6 @@ public class Http {
      */
     public static String speedTest(String url, String referer, long maxBytes, long maxMs) {
         if (TextUtils.isEmpty(url)) return "地址为空";
-        if (speedClient == null) {
-            speedClient = new OkHttpClient.Builder()
-                    .connectTimeout(5, TimeUnit.SECONDS)
-                    .readTimeout(5, TimeUnit.SECONDS)
-                    .followRedirects(true)
-                    .followSslRedirects(true)
-                    .build();
-        }
         // 先按 Range 取（最省流量，命中 206）；不够 maxBytes 就退一次完整 GET
         Sample s = speedTestOnce(url, referer, maxBytes, maxMs, true);
         if (s.shortRead) {
@@ -332,7 +427,7 @@ public class Http {
                     .header("User-Agent", UA_PC);
             if (useRange) rb.header("Range", "bytes=0-" + (maxBytes - 1));
             if (!TextUtils.isEmpty(referer)) rb.header("Referer", referer);
-            resp = speedClient.newCall(rb.get().build()).execute();
+            resp = executeCall(speedClient().newCall(rb.get().build()));
             int code = resp.code();
             if (!resp.isSuccessful() && code != 206) {
                 if (code >= 400 && code < 500) return new Sample("不可用（HTTP " + code + "）", false);
@@ -373,20 +468,12 @@ public class Http {
     public static boolean probe(String url, String referer) {
         if (TextUtils.isEmpty(url)) return false;
         try {
-            if (probeClient == null) {
-                probeClient = new OkHttpClient.Builder()
-                        .connectTimeout(4, TimeUnit.SECONDS)
-                        .readTimeout(4, TimeUnit.SECONDS)
-                        .followRedirects(true)
-                        .followSslRedirects(true)
-                        .build();
-            }
             Request.Builder rb = new Request.Builder()
                     .url(url)
                     .header("User-Agent", UA_PC)
                     .header("Range", "bytes=0-0");
             if (!TextUtils.isEmpty(referer)) rb.header("Referer", referer);
-            Response resp = probeClient.newCall(rb.get().build()).execute();
+            Response resp = executeCall(probeClient().newCall(rb.get().build()));
             try {
                 return resp.isSuccessful();
             } finally {
@@ -398,24 +485,26 @@ public class Http {
     }
 
     private static Response execute(String url, String referer) throws IOException {
-        Request.Builder rb = new Request.Builder()
-                .url(url)
-                .header("User-Agent", UA_PC)
-                .header("Accept", "application/json, text/plain, */*")
-                .header("Accept-Language", "zh-CN,zh;q=0.9")
-                .header("Cookie", cookie());
+        return executeCall(client().newCall(apiRequest(url, referer, true).build()));
+    }
 
-        if (!TextUtils.isEmpty(referer)) {
-            rb.header("Referer", referer);
+    /** 执行同步 Call，并把它登记到当前线程的取消钩子上（Async.Job.cancel 可立即断开）。 */
+    private static Response executeCall(final Call call) throws IOException {
+        Closeable hook = ActiveCalls.bind(new Runnable() {
+            @Override
+            public void run() {
+                call.cancel();
+            }
+        });
+        try {
+            if (Thread.currentThread().isInterrupted()) call.cancel();
+            return call.execute();
+        } finally {
             try {
-                HttpUrl u = HttpUrl.parse(referer);
-                if (u != null) {
-                    rb.header("Origin", u.scheme() + "://" + u.host());
-                }
+                hook.close();
             } catch (Exception ignored) {
             }
         }
-        return client().newCall(rb.build()).execute();
     }
 
     /** 从响应头里提取 Set-Cookie 中需要持久化的字段 */
@@ -447,3 +536,4 @@ public class Http {
         return sb.toString();
     }
 }
+

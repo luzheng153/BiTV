@@ -1,5 +1,7 @@
 apply plugin: 'com.android.application'
 
+def appVersionName = '4.0.0'
+
 // 独立签名（keystore.properties + keystore/bilitv.jks）；文件不存在时退回 debug 签名
 def keystorePropsFile = rootProject.file('keystore.properties')
 def keystoreProps = new Properties()
@@ -15,10 +17,10 @@ android {
         applicationId "com.dsfish.bilitv"
         // 小米盒子4 = Android 6.0.1 (SDK 23)
         minSdk 23
-        targetSdk 23
+        targetSdk 28
         // 版本号从 1.2 起正式标注（1.0 / 1.1 是 GitHub 上的旧包，未写入界面）
-        versionCode 35
-        versionName "3.2.6"
+        versionCode 40
+        versionName appVersionName
 
         // 默认视频编码：默认 AVC（兼容性更稳）；带 -Pcodec=hevc 出「默认 HEVC」版
         def preferHevc = 'hevc'.equalsIgnoreCase((project.findProperty('codec') ?: 'avc').toString())
@@ -45,8 +47,10 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
             signingConfig keystorePropsFile.exists() ? signingConfigs.release : signingConfigs.debug
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {
             minifyEnabled false
@@ -56,6 +60,10 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
     }
 
     packagingOptions {
@@ -68,6 +76,16 @@ android {
         abortOnError false
         checkReleaseBuilds false
     }
+}
+
+// release 开启 R8 后保留 mapping.txt，便于还原线上崩溃堆栈：构建完自动复制到工程根目录 mapping/
+tasks.register('exportReleaseMapping', Copy) {
+    from layout.buildDirectory.file('outputs/mapping/release/mapping.txt')
+    into rootProject.file('mapping')
+    rename { "BiTV-v${appVersionName}-mapping.txt" }
+}
+tasks.matching { it.name == 'assembleRelease' }.configureEach {
+    finalizedBy('exportReleaseMapping')
 }
 
 dependencies {
@@ -89,4 +107,6 @@ dependencies {
     implementation 'androidx.recyclerview:recyclerview:1.2.1'
     implementation 'androidx.cardview:cardview:1.0.0'
     implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
+
+    testImplementation 'junit:junit:4.13.2'
 }

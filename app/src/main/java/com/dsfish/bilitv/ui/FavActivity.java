@@ -46,6 +46,7 @@ public class FavActivity extends AppCompatActivity {
     private boolean loading = false;
     private boolean hasMore = true;
     private boolean firstLoad = true;
+    private Async.Job loadJob;
 
     public static void start(Context c, long mediaId, String title) {
         if (mediaId <= 0) {
@@ -132,7 +133,8 @@ public class FavActivity extends AppCompatActivity {
         if (firstLoad) showEmpty(getString(R.string.loading));
 
         final int pn = pageNo;
-        Async.go(new Async.Task<BiliApi.Page>() {
+        if (loadJob != null) loadJob.cancel();
+        loadJob = Async.go(this, new Async.Task<BiliApi.Page>() {
             @Override
             public BiliApi.Page run() throws Exception {
                 return BiliApi.favVideos(mediaId, pn);
@@ -144,7 +146,14 @@ public class FavActivity extends AppCompatActivity {
                 loading = false;
                 firstLoad = false;
                 if (page.items.isEmpty() && adapter.getItemCount() == 0) {
-                    showEmpty("这个收藏夹还没有视频（音频和合集暂不显示）");
+                    // 先更新翻页状态再返回：否则 hasMore 一直为 true、pageNo 一直为 1，
+                    // 点空态会反复请求第 1 页
+                    hasMore = page.hasMore;
+                    pageNo = pn + 1;
+                    if (page.total > 0) statText.setText(page.total + " 个视频");
+                    showEmpty(page.hasMore
+                            ? "这一页没有可显示的视频，按确定键继续翻下一页"
+                            : "这个收藏夹还没有视频（音频和合集暂不显示）");
                     return;
                 }
                 hideEmpty();
@@ -166,7 +175,7 @@ public class FavActivity extends AppCompatActivity {
                 firstLoad = false;
                 String msg = e.getMessage() == null ? e.toString() : e.getMessage();
                 if (adapter.getItemCount() == 0) {
-                    showEmpty(getString(R.string.load_failed) + "\n" + msg);
+                    showEmpty(UiTexts.loadFailed(FavActivity.this, msg));
                 } else {
                     Toast.makeText(FavActivity.this, msg, Toast.LENGTH_SHORT).show();
                 }
@@ -217,6 +226,15 @@ public class FavActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onDestroy() {
+        if (loadJob != null) {
+            loadJob.cancel();
+            loadJob = null;
+        }
+        super.onDestroy();
+    }
+
+    @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             Anim.backOut(this);
@@ -225,3 +243,5 @@ public class FavActivity extends AppCompatActivity {
         return super.onKeyDown(keyCode, event);
     }
 }
+
+

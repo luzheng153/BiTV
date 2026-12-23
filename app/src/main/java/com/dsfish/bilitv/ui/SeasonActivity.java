@@ -55,6 +55,7 @@ public class SeasonActivity extends AppCompatActivity {
     private long resumeMs;
     private long resumeEpId;
     private String seasonName;
+    private Async.Job loadJob;
 
     public static void start(Context c, long seasonId, String name) {
         start(c, seasonId, name, 0);
@@ -143,7 +144,8 @@ public class SeasonActivity extends AppCompatActivity {
 
     private void load() {
         showEmpty(getString(R.string.loading));
-        Async.go(new Async.Task<BiliApi.Season>() {
+        if (loadJob != null) loadJob.cancel();
+        loadJob = Async.go(this, new Async.Task<BiliApi.Season>() {
             @Override
             public BiliApi.Season run() throws Exception {
                 if (seasonId > 0) return BiliApi.pgcSeason(seasonId);
@@ -200,7 +202,7 @@ public class SeasonActivity extends AppCompatActivity {
             public void onError(Exception e) {
                 if (isFinishing() || isDestroyed()) return;
                 String msg = e.getMessage() == null ? e.toString() : e.getMessage();
-                showEmpty(getString(R.string.load_failed) + "\n" + msg);
+                showEmpty(UiTexts.loadFailed(SeasonActivity.this, msg));
             }
         });
     }
@@ -272,6 +274,15 @@ public class SeasonActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onDestroy() {
+        if (loadJob != null) {
+            loadJob.cancel();
+            loadJob = null;
+        }
+        super.onDestroy();
+    }
+
+    @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             Anim.backOut(this);
@@ -294,3 +305,5 @@ public class SeasonActivity extends AppCompatActivity {
         return super.onKeyDown(keyCode, event);
     }
 }
+
+

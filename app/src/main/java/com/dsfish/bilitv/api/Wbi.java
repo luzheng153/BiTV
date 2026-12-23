@@ -67,7 +67,12 @@ public class Wbi {
      * 对参数做 wbi 签名，返回可直接拼接的 query string（含 wts 与 w_rid）
      */
     public static String sign(Map<String, String> params, String mixinKey) {
-        params.put("wts", String.valueOf(System.currentTimeMillis() / 1000));
+        return sign(params, mixinKey, System.currentTimeMillis() / 1000);
+    }
+
+    /** 指定 wts 的签名入口，方便单元测试固定时间戳 */
+    public static String sign(Map<String, String> params, String mixinKey, long wtsSec) {
+        params.put("wts", String.valueOf(wtsSec));
 
         List<String> keys = new ArrayList<>(params.keySet());
         Collections.sort(keys, new Comparator<String>() {

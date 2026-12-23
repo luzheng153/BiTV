@@ -64,10 +64,10 @@ public class Danmaku {
                     via = "protobuf-fallback";
                 }
             } catch (Exception e) {
-                android.util.Log.w("BiliTV", "danmaku failed oid=" + oid + " first=" + err + " " + e);
+                com.dsfish.bilitv.AppLog.w("BiliTV", "danmaku failed oid=" + oid + " first=" + err + " " + e);
             }
         }
-        android.util.Log.i("BiliTV", "danmaku oid=" + oid + " via=" + via
+        com.dsfish.bilitv.AppLog.i("BiliTV", "danmaku oid=" + oid + " via=" + via
                 + " count=" + items.size() + (err == null ? "" : " err=" + err));
         Collections.sort(items, new Comparator<Item>() {
             @Override
@@ -244,10 +244,11 @@ public class Danmaku {
             } catch (Exception e) {
                 // 个别节点（CDATA / 实体拼接 / 截断）解析不动时，已经拿到的先留着用，
                 // 别把整包弹幕一起丢掉
-                android.util.Log.w("BiliTV", "dm xml stop at " + out.size() + ": " + e.getMessage());
+                com.dsfish.bilitv.AppLog.w("BiliTV", "dm xml stop at " + out.size() + ": " + e.getMessage());
                 break;
             }
         }
         return out;
     }
 }
+

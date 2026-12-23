@@ -12,3 +12,6 @@ local.properties
 
 # 临时截图
 *.png.tmp
+
+# R8 mapping（本地排错用，不随源码上传）
+mapping/

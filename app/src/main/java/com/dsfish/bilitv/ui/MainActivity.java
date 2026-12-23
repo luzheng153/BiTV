@@ -21,7 +21,7 @@ import com.dsfish.bilitv.util.PlaySettings;
 import com.dsfish.bilitv.util.Sp;
 
 /** 主界面：推荐 / 热门 / 排行榜 / 直播 / 关注开播 / 番剧 / 影视 / 动态 / 搜索 / 历史，遥控器方向键导航 */
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends AppCompatActivity implements HomeControllerProvider {
 
     static final int TAB_RCMD = 0;
     static final int TAB_HOT = 1;
@@ -63,6 +63,8 @@ public class MainActivity extends AppCompatActivity {
     private MainTabController tabController;
     private MainSearchEntry searchEntry;
     private MainInputRouter inputRouter;
+    /** 推荐页返回后再创建其余 Tab / 设置控制器，避免抢首屏请求；只做一次 */
+    private boolean secondaryControllersWarmed = false;
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -70,7 +72,6 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         Sp.init(this);
-        live = new LiveTabController(this, new LiveHost());
         MainStartup.checkLastPlayCrash(this);
         Http.ensureBuvid();
         autoCleanCache();
@@ -93,23 +94,15 @@ public class MainActivity extends AppCompatActivity {
                 findViewById(R.id.tab_film)
         };
 
-        // 搜索结果二级菜单：结果类型 + 排序
-        search = new SearchController(this, new SearchHost());
-
-        // 热门二级菜单：热门视频 / 每周必看（期数行在选中每周必看后才渲染）
-        hot = new HotController(this, new HotHost());
-
-        // 排行榜分类菜单：21 个分类，横向滚动 + 手动焦点路由
-        rank = new RankController(this, new RankHost());
-
-        settings = new SettingsDialogController(this, new SettingsHost());
+        // 搜索二级菜单 / 热门二级菜单 / 排行榜分类菜单都延后到首次进入对应 Tab 时再创建，
+        // 启动阶段只准备推荐流与焦点导航，避免首屏前做无关视图初始化。
         userHeader = new UserHeaderController(this, new UserHeaderHost());
 
         TextView settingsBtn = findViewById(R.id.settings_btn);
         settingsBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                settings.showCodecSettings();
+                settings().showCodecSettings();
             }
         });
         settingsBtn.setOnFocusChangeListener(new FocusEffect());
@@ -138,9 +131,8 @@ public class MainActivity extends AppCompatActivity {
         recycler.setAdapter(adapter);
         recycler.setItemAnimator(null);
         focusNav = new HomeFocusNavigator(this, new FocusHost(), recycler, adapter, emptyView, tabs,
-                userHeader.getUserArea(), live, rank, hot, search);
-        feed = new HomeFeedLoader(this, new FeedHost(), recycler, adapter, emptyView, focusNav,
-                live, hot, rank, search);
+                userHeader.getUserArea(), this);
+        feed = new HomeFeedLoader(this, new FeedHost(), recycler, adapter, emptyView, focusNav, this);
         recycler.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(RecyclerView rv, int dx, int dy) {
@@ -156,10 +148,10 @@ public class MainActivity extends AppCompatActivity {
         });
 
         tabController = new MainTabController(this, new TabHost(), recycler, adapter, emptyView,
-                tabs, search, hot, rank, live, feed, focusNav);
-        searchEntry = new MainSearchEntry(this, search, tabController);
+                tabs, this, feed, focusNav);
+        searchEntry = new MainSearchEntry(this, this, tabController);
         inputRouter = new MainInputRouter(this, recycler, emptyView, tabController,
-                focusNav, live, rank, hot, search);
+                focusNav, this);
 
         tabController.switchTab(TAB_RCMD, false);
         userHeader.updateUser();
@@ -220,6 +212,74 @@ public class MainActivity extends AppCompatActivity {
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (inputRouter != null && inputRouter.handleKeyDown(keyCode, event)) return true;
         return super.onKeyDown(keyCode, event);
+    }
+
+    // ================= 非首屏控制器：首次使用时创建 =================
+
+    @Override
+    public LiveTabController live() {
+        if (live == null) live = new LiveTabController(this, new LiveHost());
+        return live;
+    }
+
+    @Override
+    public HotController hot() {
+        if (hot == null) hot = new HotController(this, new HotHost());
+        return hot;
+    }
+
+    @Override
+    public RankController rank() {
+        if (rank == null) rank = new RankController(this, new RankHost());
+        return rank;
+    }
+
+    @Override
+    public SearchController search() {
+        if (search == null) search = new SearchController(this, new SearchHost());
+        return search;
+    }
+
+    @Override
+    public LiveTabController liveIfCreated() {
+        return live;
+    }
+
+    @Override
+    public HotController hotIfCreated() {
+        return hot;
+    }
+
+    @Override
+    public RankController rankIfCreated() {
+        return rank;
+    }
+
+    @Override
+    public SearchController searchIfCreated() {
+        return search;
+    }
+
+    private SettingsDialogController settings() {
+        if (settings == null) settings = new SettingsDialogController(this, new SettingsHost());
+        return settings;
+    }
+
+    /** 推荐页这一屏先回来并完成布局，再补齐其余 Tab 与设置控制器。 */
+    public void onRecommendLoaded() {
+        if (secondaryControllersWarmed) return;
+        secondaryControllersWarmed = true;
+        recycler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (!isUiAlive()) return;
+                hot();
+                rank();
+                live();
+                search();
+                settings();
+            }
+        });
     }
 
     // ================= 控制器 Host =================
@@ -299,7 +359,7 @@ public class MainActivity extends AppCompatActivity {
 
         @Override
         public void openCodecSettings() {
-            settings.showCodecSettings();
+            settings().showCodecSettings();
         }
 
         @Override
@@ -361,7 +421,7 @@ public class MainActivity extends AppCompatActivity {
 
         @Override
         public void showUserMenu() {
-            settings.showUserMenu();
+            settings().showUserMenu();
         }
     }
 
@@ -378,7 +438,12 @@ public class MainActivity extends AppCompatActivity {
 
         @Override
         public String getKeyword() {
-            return search.getKeyword();
+            return search().getKeyword();
+        }
+
+        @Override
+        public void onRecommendLoaded() {
+            MainActivity.this.onRecommendLoaded();
         }
     }
 

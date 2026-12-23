@@ -27,41 +27,39 @@ final class HomeMenuFocusRouter {
     }
 
     private final Host host;
-    private final LiveTabController live;
-    private final RankController rank;
-    private final HotController hot;
-    private final SearchController search;
+    private final HomeControllerProvider controllers;
 
-    HomeMenuFocusRouter(Host host, LiveTabController live, RankController rank,
-                        HotController hot, SearchController search) {
+    HomeMenuFocusRouter(Host host, HomeControllerProvider controllers) {
         this.host = host;
-        this.live = live;
-        this.rank = rank;
-        this.hot = hot;
-        this.search = search;
+        this.controllers = controllers;
     }
 
     /** 返回 true 表示这次按键已经被某个菜单焦点链消费。 */
     boolean handleKeyEvent(KeyEvent event, View f) {
+        int tab = host.getCurrentTab();
         // 直播分区页焦点链：顶部 Tab ↓ → 一级频道 ↓ → 二级分区 ↓ → 列表；↑ 逐级反向
-        if (host.getCurrentTab() == MainActivity.TAB_LIVE && live.hasVisibleMenu()) {
-            return handleLive(event, f);
+        if (tab == MainActivity.TAB_LIVE) {
+            LiveTabController live = controllers.live();
+            return live.hasVisibleMenu() && handleLive(event, f, live);
         }
         // 排行榜页焦点链：顶部Tab ↓ → 分类行 ↓ → 网格；↑ 反向；分类行内 ←→ 移动焦点
-        if (rank.hasVisibleMenu()) {
-            return handleRank(event, f);
+        if (tab == MainActivity.TAB_RANK) {
+            RankController rank = controllers.rank();
+            return rank.hasVisibleMenu() && handleRank(event, f, rank);
         }
         // 热门页焦点链：顶部Tab ↓ → 二级菜单 ↓（每周必看再多一层期数行）→ 网格；↑ 反向
-        if (hot.isHotMenuVisible()) {
-            return handleHot(event, f);
+        if (tab == MainActivity.TAB_HOT) {
+            HotController hot = controllers.hot();
+            return hot.isHotMenuVisible() && handleHot(event, f, hot);
         }
-        if (search.hasVisibleMenu()) {
-            return handleSearch(event, f);
+        if (tab == MainActivity.TAB_SEARCH) {
+            SearchController search = controllers.search();
+            return search.hasVisibleMenu() && handleSearch(event, f, search);
         }
         return false;
     }
 
-    private boolean handleLive(KeyEvent event, View f) {
+    private boolean handleLive(KeyEvent event, View f, LiveTabController live) {
         boolean subVisible = live.isSubMenuVisible();
         if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP) {
             if (host.isFirstGridRow(f)) {            // 列表第一行 ↑ → 二级分区 → 一级频道
@@ -107,7 +105,7 @@ final class HomeMenuFocusRouter {
         return false;
     }
 
-    private boolean handleRank(KeyEvent event, View f) {
+    private boolean handleRank(KeyEvent event, View f, RankController rank) {
         if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP) {
             if (host.isFirstGridRow(f)) {             // 网格第一行 ↑ → 分类行（停在当前焦点项上）
                 rank.focusRankTab();
@@ -137,7 +135,7 @@ final class HomeMenuFocusRouter {
         return false;
     }
 
-    private boolean handleHot(KeyEvent event, View f) {
+    private boolean handleHot(KeyEvent event, View f, HotController hot) {
         boolean weeklyRow = hot.isWeeklyRowVisible();
         if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP) {
             // 网格第一行 ↑ → 期数行（每周必看）或二级菜单
@@ -196,7 +194,7 @@ final class HomeMenuFocusRouter {
         return false;
     }
 
-    private boolean handleSearch(KeyEvent event, View f) {
+    private boolean handleSearch(KeyEvent event, View f, SearchController search) {
         boolean sortVisible = search.isSortVisible();
         if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP) {
             // 列表第一行 ↑ → 排序行（没有排序行就回二级菜单）

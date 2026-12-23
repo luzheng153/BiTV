@@ -44,10 +44,7 @@ final class MainTabController {
     private final CardAdapter adapter;
     private final TextView emptyView;
     private final TextView[] tabs;
-    private final SearchController search;
-    private final HotController hot;
-    private final RankController rank;
-    private final LiveTabController live;
+    private final HomeControllerProvider controllers;
     private final HomeFeedLoader feed;
     private final HomeFocusNavigator focusNav;
 
@@ -57,8 +54,7 @@ final class MainTabController {
 
     MainTabController(AppCompatActivity activity, Host host,
                       RecyclerView recycler, CardAdapter adapter, TextView emptyView,
-                      TextView[] tabs, SearchController search, HotController hot,
-                      RankController rank, LiveTabController live,
+                      TextView[] tabs, HomeControllerProvider controllers,
                       HomeFeedLoader feed, HomeFocusNavigator focusNav) {
         this.activity = activity;
         this.host = host;
@@ -66,10 +62,7 @@ final class MainTabController {
         this.adapter = adapter;
         this.emptyView = emptyView;
         this.tabs = tabs;
-        this.search = search;
-        this.hot = hot;
-        this.rank = rank;
-        this.live = live;
+        this.controllers = controllers;
         this.feed = feed;
         this.focusNav = focusNav;
         bindTabs();
@@ -133,18 +126,39 @@ final class MainTabController {
         feed.resetForTab();
         currentTab = idx;
         // 二级菜单只在搜索结果页出现
-        boolean showSub = idx == MainActivity.TAB_SEARCH && !TextUtils.isEmpty(search.getKeyword());
+        boolean showSub = idx == MainActivity.TAB_SEARCH
+                && !TextUtils.isEmpty(controllers.search().getKeyword());
         boolean showLive = idx == MainActivity.TAB_LIVE;
         boolean showRank = idx == MainActivity.TAB_RANK;
         boolean showHot = idx == MainActivity.TAB_HOT;
-        search.onTabVisibility(showSub);
+        if (showSub) {
+            controllers.search().onTabVisibility(true);
+        } else {
+            SearchController search = controllers.searchIfCreated();
+            if (search != null) search.onTabVisibility(false);
+        }
         // 热门的二级菜单行 + 每周必看期数行（外层 HorizontalScrollView 也要显隐）
-        hot.onTabVisibility(showHot);
+        if (showHot) {
+            controllers.hot().onTabVisibility(true);
+        } else {
+            HotController hot = controllers.hotIfCreated();
+            if (hot != null) hot.onTabVisibility(false);
+        }
         // 排行榜分类行（外层 HorizontalScrollView 也要显隐，否则内层 VISIBLE 也看不见）
-        rank.onTabVisibility(showRank);
+        if (showRank) {
+            controllers.rank().onTabVisibility(true);
+        } else {
+            RankController rank = controllers.rankIfCreated();
+            if (rank != null) rank.onTabVisibility(false);
+        }
         // 外层 scroll 容器也要跟着显隐（XML 初始都是 gone），否则内层 VISIBLE 也看不见；
-        // 首次进直播 Tab 由控制器拉分区树
-        live.onTabVisibility(showLive);
+        // 首次进直播 Tab 由控制器拉分区树。未创建过的菜单保持 XML 初始 gone，不反向触发创建。
+        if (showLive) {
+            controllers.live().onTabVisibility(true);
+        } else {
+            LiveTabController live = controllers.liveIfCreated();
+            if (live != null) live.onTabVisibility(false);
+        }
         for (int i = 0; i < tabs.length; i++) {
             boolean on = TAB_IDS[i] == idx;
             tabs[i].setSelected(on);
@@ -180,7 +194,7 @@ final class MainTabController {
             return;
         }
         if (idx == MainActivity.TAB_SEARCH) {
-            if (TextUtils.isEmpty(search.getKeyword())) {
+            if (TextUtils.isEmpty(controllers.search().getKeyword())) {
                 showEmpty(activity.getString(R.string.search_hint));
                 emptyView.requestFocus();
                 return;

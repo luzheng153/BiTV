@@ -38,18 +38,14 @@ final class HomeFocusNavigator {
     private final TextView emptyView;
     private final TextView[] tabs;
     private final View userArea;
-    private final LiveTabController live;
-    private final RankController rank;
-    private final HotController hot;
-    private final SearchController search;
+    private final HomeControllerProvider controllers;
     private final HomeListController list;
     private final HomeMenuFocusRouter menuRouter;
 
     HomeFocusNavigator(AppCompatActivity activity, Host host,
                        RecyclerView recycler, CardAdapter adapter, TextView emptyView,
                        TextView[] tabs, View userArea,
-                       LiveTabController live, RankController rank,
-                       HotController hot, SearchController search) {
+                       HomeControllerProvider controllers) {
         this.activity = activity;
         this.host = host;
         this.recycler = recycler;
@@ -57,10 +53,7 @@ final class HomeFocusNavigator {
         this.emptyView = emptyView;
         this.tabs = tabs;
         this.userArea = userArea;
-        this.live = live;
-        this.rank = rank;
-        this.hot = hot;
-        this.search = search;
+        this.controllers = controllers;
         this.list = new HomeListController(activity, new HomeListController.Host() {
             @Override
             public int getCurrentTab() {
@@ -117,7 +110,7 @@ final class HomeFocusNavigator {
             public RecyclerView recycler() {
                 return recycler;
             }
-        }, live, rank, hot, search);
+        }, controllers);
     }
 
     /** 手指按下 / 非「下」键时取消尚未完成的平滑翻行接力。 */
@@ -168,12 +161,14 @@ final class HomeFocusNavigator {
         return false;
     }
 
-    /** 当前页面顶栏下面有没有菜单行（直播 / 排行榜 / 热门 / 搜索） */
+    /** 当前页面顶栏下面有没有菜单行（直播 / 排行榜 / 热门 / 搜索），只看当前 Tab，避免反向创建其它控制器 */
     boolean pageHasMenuRows() {
-        return live.hasVisibleMenu()
-                || rank.hasVisibleMenu()
-                || hot.isHotMenuVisible()
-                || search.hasVisibleMenu();
+        int tab = host.getCurrentTab();
+        if (tab == MainActivity.TAB_LIVE) return controllers.live().hasVisibleMenu();
+        if (tab == MainActivity.TAB_RANK) return controllers.rank().hasVisibleMenu();
+        if (tab == MainActivity.TAB_HOT) return controllers.hot().isHotMenuVisible();
+        if (tab == MainActivity.TAB_SEARCH) return controllers.search().hasVisibleMenu();
+        return false;
     }
 
     /** 焦点是不是在列表（网格卡片或 RecyclerView 本身）里 */
@@ -194,12 +189,26 @@ final class HomeFocusNavigator {
         return list.inContentArea(v);
     }
 
-    /** 焦点是否在任一二级菜单行里（直播 / 排行榜 / 热门 / 搜索） */
+    /** 焦点是否在当前 Tab 的二级菜单行里（直播 / 排行榜 / 热门 / 搜索） */
     boolean inAnyMenuRow(View v) {
         if (v == null) return false;
-        return live.inParentTabs(v) || live.inSubTabs(v) || rank.inRankTabs(v)
-                || hot.inWeeklyTabs(v) || hot.inHotTabs(v)
-                || search.inSearchTabs(v) || search.inSearchOrderTabs(v);
+        int tab = host.getCurrentTab();
+        if (tab == MainActivity.TAB_LIVE) {
+            LiveTabController live = controllers.live();
+            return live.inParentTabs(v) || live.inSubTabs(v);
+        }
+        if (tab == MainActivity.TAB_RANK) {
+            return controllers.rank().inRankTabs(v);
+        }
+        if (tab == MainActivity.TAB_HOT) {
+            HotController hot = controllers.hot();
+            return hot.inWeeklyTabs(v) || hot.inHotTabs(v);
+        }
+        if (tab == MainActivity.TAB_SEARCH) {
+            SearchController search = controllers.search();
+            return search.inSearchTabs(v) || search.inSearchOrderTabs(v);
+        }
+        return false;
     }
 
     /**

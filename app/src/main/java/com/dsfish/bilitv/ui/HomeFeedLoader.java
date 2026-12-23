@@ -34,6 +34,9 @@ final class HomeFeedLoader {
         int getCurrentTab();
 
         String getKeyword();
+
+        /** 推荐页首次请求回来后通知外层，此时再创建其余 Tab 控制器。 */
+        void onRecommendLoaded();
     }
 
     private final AppCompatActivity activity;
@@ -42,10 +45,7 @@ final class HomeFeedLoader {
     private final CardAdapter adapter;
     private final TextView emptyView;
     private final HomeFocusNavigator focusNav;
-    private final LiveTabController live;
-    private final HotController hot;
-    private final RankController rank;
-    private final SearchController search;
+    private final HomeControllerProvider controllers;
 
     /** 正在加载数据的 Tab（-1 = 空闲）。按 Tab 记而不是一个全局 boolean */
     private int loadingTab = -1;
@@ -78,19 +78,14 @@ final class HomeFeedLoader {
 
     HomeFeedLoader(AppCompatActivity activity, Host host,
                    RecyclerView recycler, CardAdapter adapter, TextView emptyView,
-                   HomeFocusNavigator focusNav,
-                   LiveTabController live, HotController hot,
-                   RankController rank, SearchController search) {
+                   HomeFocusNavigator focusNav, HomeControllerProvider controllers) {
         this.activity = activity;
         this.host = host;
         this.recycler = recycler;
         this.adapter = adapter;
         this.emptyView = emptyView;
         this.focusNav = focusNav;
-        this.live = live;
-        this.hot = hot;
-        this.rank = rank;
-        this.search = search;
+        this.controllers = controllers;
     }
 
     int getLoadingTab() {
@@ -218,12 +213,15 @@ final class HomeFeedLoader {
         switch (tab) {
             case MainActivity.TAB_RCMD:
                 return "rcmd";
-            case MainActivity.TAB_HOT:
+            case MainActivity.TAB_HOT: {
+                HotController hot = controllers.hot();
                 return "hot:" + hot.getMode() + ":"
                         + (hot.getMode() == HotController.MODE_WEEKLY ? hot.weeklyNumber() : 0);
+            }
             case MainActivity.TAB_RANK:
-                return "rank:" + rank.getIdx();
+                return "rank:" + controllers.rank().getIdx();
             case MainActivity.TAB_LIVE: {
+                LiveTabController live = controllers.live();
                 int p = live.getParentIdx();
                 int c = live.getChildIdx();
                 List<BiliApi.LiveArea> areas = live.getAreas();
@@ -246,9 +244,11 @@ final class HomeFeedLoader {
                 return "dynamic";
             case MainActivity.TAB_HISTORY:
                 return "history";
-            case MainActivity.TAB_SEARCH:
+            case MainActivity.TAB_SEARCH: {
+                SearchController search = controllers.search();
                 return "search:" + host.getKeyword() + ":" + search.getType() + ":"
                         + search.getOrder();
+            }
             case MainActivity.TAB_FAV:
                 return "fav";
             default:
@@ -281,6 +281,9 @@ final class HomeFeedLoader {
             focusNav.focusItemAt(0);
         } else {
             restoreRememberedPosition();
+        }
+        if (host.getCurrentTab() == MainActivity.TAB_RCMD) {
+            notifyRecommendLoaded(MainActivity.TAB_RCMD);
         }
         return true;
     }
@@ -417,7 +420,7 @@ final class HomeFeedLoader {
         final int lSeq = listSeq;
         // 请求参数在发起请求时锁定成快照，后台线程不再直接读会被主线程改的字段
         final HomeFeedQuery query = HomeFeedQuery.capture(
-                tab, pn, offset, hMax, hViewAt, hBiz, live, hot, rank, search);
+                tab, pn, offset, hMax, hViewAt, hBiz, controllers);
 
         if (listJob != null) listJob.cancel();
         listJob = Async.go(activity, new Async.Task<BiliApi.Page>() {
@@ -432,9 +435,9 @@ final class HomeFeedLoader {
                 // 切 Tab / 换分类 / 换排序 / 换频道后回来的旧结果：整份丢弃（loadingTab 也不碰）
                 if (lSeq != listSeq) return;
                 // 排行榜切了分类：在飞的旧分类结果整份丢弃（连 loadingTab 都不碰，那是新请求的）
-                if (query.rankStale(rank)) return;
+                if (query.rankStale(controllers)) return;
                 // 热门切了模式 / 期号：在飞的旧结果同样丢弃
-                if (query.hotStale(hot)) return;
+                if (query.hotStale(controllers)) return;
                 boolean sameTab = tab == host.getCurrentTab();
                 if (sameTab && loadingTab == tab) loadingTab = -1;
                 if (sameTab) firstLoad = false;
@@ -458,6 +461,7 @@ final class HomeFeedLoader {
                     focusListWhenLoaded = false;
                     feedCache.remove(cacheKeyForCurrentTab());
                     showEmpty(emptyTextFor(tab));
+                    notifyRecommendLoaded(tab);
                     return;
                 }
                 hideEmpty();
@@ -553,14 +557,15 @@ final class HomeFeedLoader {
                         });
                     }
                 }
+                notifyRecommendLoaded(tab);
             }
 
             @Override
             public void onError(Exception e) {
                 if (!host.isUiAlive()) return;
                 if (lSeq != listSeq) return;
-                if (query.rankStale(rank)) return;
-                if (query.hotStale(hot)) return;
+                if (query.rankStale(controllers)) return;
+                if (query.hotStale(controllers)) return;
                 Diag.recordApiError(HomeFeedQuery.labelForDiag(tab), e);
                 boolean sameTab = tab == host.getCurrentTab();
                 if (sameTab && loadingTab == tab) loadingTab = -1;
@@ -576,13 +581,18 @@ final class HomeFeedLoader {
                 } else {
                     Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show();
                 }
+                notifyRecommendLoaded(tab);
             }
         });
     }
 
+    private void notifyRecommendLoaded(int tab) {
+        if (tab == MainActivity.TAB_RCMD) host.onRecommendLoaded();
+    }
+
     private String emptyTextFor(int tab) {
         switch (tab) {
-            case MainActivity.TAB_SEARCH: return "没有找到相关" + search.typeName();
+            case MainActivity.TAB_SEARCH: return "没有找到相关" + controllers.search().typeName();
             case MainActivity.TAB_HISTORY: return activity.getString(R.string.history_empty);
             default: return activity.getString(R.string.empty_default);
         }

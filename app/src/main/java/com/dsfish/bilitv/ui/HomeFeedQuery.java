@@ -62,19 +62,42 @@ final class HomeFeedQuery {
 
     static HomeFeedQuery capture(int tab, int pageNo, String offset,
                                  long hisMax, long hisViewAt, String hisBusiness,
-                                 LiveTabController live, HotController hot,
-                                 RankController rank, SearchController search) {
-        int lParentIdx = live.getParentIdx();
-        int lChildIdx = live.getChildIdx();
-        List<BiliApi.LiveArea> lAreas = live.getAreas();
-        String sKeyword = search.getKeyword();
-        int sType = search.getType();
-        int sOrder = search.getOrder();
-        int hMode = hot.getMode();
-        int hSeq = hot.getSeq();
-        int hNumber = hot.weeklyNumber();
-        int rSeq = rank.getSeq();
-        int rIdx = rank.getIdx();
+                                 HomeControllerProvider controllers) {
+        // 只读取当前 Tab 需要的控制器：推荐首屏不应为了生成参数快照而创建直播 / 热门 / 排行 / 搜索菜单
+        int lParentIdx = -1;
+        int lChildIdx = 0;
+        List<BiliApi.LiveArea> lAreas = null;
+        if (tab == MainActivity.TAB_LIVE) {
+            LiveTabController live = controllers.live();
+            lParentIdx = live.getParentIdx();
+            lChildIdx = live.getChildIdx();
+            lAreas = live.getAreas();
+        }
+        String sKeyword = "";
+        int sType = 0;
+        int sOrder = 0;
+        if (tab == MainActivity.TAB_SEARCH) {
+            SearchController search = controllers.search();
+            sKeyword = search.getKeyword();
+            sType = search.getType();
+            sOrder = search.getOrder();
+        }
+        int hMode = 0;
+        int hSeq = 0;
+        int hNumber = 0;
+        if (tab == MainActivity.TAB_HOT) {
+            HotController hot = controllers.hot();
+            hMode = hot.getMode();
+            hSeq = hot.getSeq();
+            hNumber = hot.weeklyNumber();
+        }
+        int rSeq = 0;
+        int rIdx = RankController.DEFAULT;
+        if (tab == MainActivity.TAB_RANK) {
+            RankController rank = controllers.rank();
+            rSeq = rank.getSeq();
+            rIdx = rank.getIdx();
+        }
         int rKind = (rIdx >= 0 && rIdx < RankController.KIND.length) ? RankController.KIND[rIdx] : 0;
         int rVal = (rIdx >= 0 && rIdx < RankController.VALUE.length) ? RankController.VALUE[rIdx] : 0;
         String rLabel = (rIdx >= 0 && rIdx < RankController.NAMES.length) ? RankController.NAMES[rIdx] : "";
@@ -128,13 +151,13 @@ final class HomeFeedQuery {
     }
 
     /** 排行榜切了分类：在飞的旧分类结果整份丢弃。 */
-    boolean rankStale(RankController rank) {
-        return tab == MainActivity.TAB_RANK && rankSeq != rank.getSeq();
+    boolean rankStale(HomeControllerProvider controllers) {
+        return tab == MainActivity.TAB_RANK && rankSeq != controllers.rank().getSeq();
     }
 
     /** 热门切了模式 / 期号：在飞的旧结果整份丢弃。 */
-    boolean hotStale(HotController hot) {
-        return tab == MainActivity.TAB_HOT && hotSeq != hot.getSeq();
+    boolean hotStale(HomeControllerProvider controllers) {
+        return tab == MainActivity.TAB_HOT && hotSeq != controllers.hot().getSeq();
     }
 
     static String labelForDiag(int tab) {

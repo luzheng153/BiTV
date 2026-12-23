@@ -17,27 +17,20 @@ final class MainInputRouter {
     private final TextView emptyView;
     private final MainTabController tabs;
     private final HomeFocusNavigator focusNav;
-    private final LiveTabController live;
-    private final RankController rank;
-    private final HotController hot;
-    private final SearchController search;
+    private final HomeControllerProvider controllers;
 
     /** v2.7：手指按下点（用来区分「点一下」和「拖动滚动」） */
     private float touchDownX, touchDownY;
 
     MainInputRouter(AppCompatActivity activity, RecyclerView recycler, TextView emptyView,
                     MainTabController tabs, HomeFocusNavigator focusNav,
-                    LiveTabController live, RankController rank,
-                    HotController hot, SearchController search) {
+                    HomeControllerProvider controllers) {
         this.activity = activity;
         this.recycler = recycler;
         this.emptyView = emptyView;
         this.tabs = tabs;
         this.focusNav = focusNav;
-        this.live = live;
-        this.rank = rank;
-        this.hot = hot;
-        this.search = search;
+        this.controllers = controllers;
     }
 
     /** 焦点导航优先处理方向键链；返回 true 表示已消费。 */
@@ -78,20 +71,26 @@ final class MainInputRouter {
         switch (keyCode) {
             case KeyEvent.KEYCODE_MENU: {
                 // 搜索结果页：菜单键循环切换 视频/直播/用户/番剧/影视
-                if (tabs.currentTab() == MainActivity.TAB_SEARCH && search.hasVisibleMenu()) {
-                    String sn = search.cycleType();
-                    Toast.makeText(activity, "搜索分类：" + sn,
-                            Toast.LENGTH_SHORT).show();
-                    return true;
+                if (tabs.currentTab() == MainActivity.TAB_SEARCH) {
+                    SearchController search = controllers.search();
+                    if (search.hasVisibleMenu()) {
+                        String sn = search.cycleType();
+                        Toast.makeText(activity, "搜索分类：" + sn,
+                                Toast.LENGTH_SHORT).show();
+                        return true;
+                    }
                 }
                 // 直播页：菜单键循环切换 一级频道（推荐 → 各频道 → 推荐）
-                if (tabs.currentTab() == MainActivity.TAB_LIVE && live.canCycleChannels()) {
-                    int next = live.getParentIdx() + 1;
-                    if (next >= live.areaCount()) next = -1;
-                    live.selectLiveParent(next);
-                    Toast.makeText(activity, "频道：" + (next < 0 ? "推荐" : live.areaName(next)),
-                            Toast.LENGTH_SHORT).show();
-                    return true;
+                if (tabs.currentTab() == MainActivity.TAB_LIVE) {
+                    LiveTabController live = controllers.live();
+                    if (live.canCycleChannels()) {
+                        int next = live.getParentIdx() + 1;
+                        if (next >= live.areaCount()) next = -1;
+                        live.selectLiveParent(next);
+                        Toast.makeText(activity, "频道：" + (next < 0 ? "推荐" : live.areaName(next)),
+                                Toast.LENGTH_SHORT).show();
+                        return true;
+                    }
                 }
                 // 其余页面：循环切换 Tab（跳过设置里被隐藏的收藏页）
                 tabs.cycleTabAndFocus();
@@ -118,13 +117,13 @@ final class MainInputRouter {
                     if (focusNav.pageHasMenuRows()) {
                         int current = tabs.currentTab();
                         if (current == MainActivity.TAB_LIVE) {
-                            live.focusParentTab();
+                            controllers.live().focusParentTab();
                         } else if (current == MainActivity.TAB_RANK) {
-                            rank.focusRankTab();
+                            controllers.rank().focusRankTab();
                         } else if (current == MainActivity.TAB_HOT) {
-                            hot.focusHotTab();
+                            controllers.hot().focusHotTab();
                         } else if (current == MainActivity.TAB_SEARCH) {
-                            search.focusTypeTab();
+                            controllers.search().focusTypeTab();
                         }
                         return true;
                     }

@@ -22,15 +22,11 @@ import static com.dsfish.bilitv.api.ApiUtils.*;
 final class RecommendApi {
     /**
      * 首页推荐。三种来源参考 PiliPlus 的 RcmdSource：
-     * 0 App 端（默认）/ 1 Web 端 / 2 桌面端 / PC。
+     * 0 App 端 / 1 Web 端 / 2 桌面端 / PC（默认）。
      */
     public static Page recommend(int freshIdx) throws Exception {
         switch (com.dsfish.bilitv.util.RecommendSettings.index()) {
-            case 1:
-                return recommendWeb(freshIdx, false);
-            case 2:
-                return recommendWeb(freshIdx, true);
-            default:
+            case 0:
                 try {
                     return recommendApp(freshIdx);
                 } catch (Exception e) {
@@ -38,6 +34,11 @@ final class RecommendApi {
                     com.dsfish.bilitv.AppLog.w("BiliTV", "app feed failed, fallback to web: " + e.getMessage());
                     return recommendWeb(freshIdx, false);
                 }
+            case 1:
+                return recommendWeb(freshIdx, false);
+            case 2:
+            default:
+                return recommendWeb(freshIdx, true);
         }
     }
 

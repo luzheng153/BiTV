@@ -174,7 +174,7 @@ final class SettingsPanels {
         final OptionPanel panel = new OptionPanel(activity);
         final OptionPanel.Group gRcmd = panel.addGroup("首页推荐来源",
                 RecommendSettings.NAMES, RecommendSettings.index());
-        panel.addNote("默认 App 端；Web 端、桌面端走网页推荐接口。切换后自动刷新推荐。");
+        panel.addNote("默认桌面端；App 端、Web 端走各自推荐接口。切换后自动刷新推荐。");
 
         return new PanelSpec("首页推荐源", panel, new Runnable() {
             @Override

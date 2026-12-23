@@ -14,21 +14,21 @@ final class MainSearchEntry {
     private static final int REQ_SEARCH = 1001;
 
     private final AppCompatActivity activity;
-    private final SearchController search;
+    private final HomeControllerProvider controllers;
     private final MainTabController tabs;
 
     /** 搜索输入页取消返回后，等 onResume 完成再抢焦点到推荐标签 */
     private boolean focusRcmdOnResume = false;
 
-    MainSearchEntry(AppCompatActivity activity, SearchController search, MainTabController tabs) {
+    MainSearchEntry(AppCompatActivity activity, HomeControllerProvider controllers, MainTabController tabs) {
         this.activity = activity;
-        this.search = search;
+        this.controllers = controllers;
         this.tabs = tabs;
     }
 
     void open() {
         Intent i = new Intent(activity, SearchActivity.class);
-        i.putExtra(SearchActivity.EXTRA_KEYWORD, search.getKeyword());
+        i.putExtra(SearchActivity.EXTRA_KEYWORD, controllers.search().getKeyword());
         activity.startActivityForResult(i, REQ_SEARCH);
         Anim.open(activity, Anim.PAGE_IN);
     }
@@ -38,6 +38,7 @@ final class MainSearchEntry {
         if (resultCode == Activity.RESULT_OK && data != null) {
             String kw = data.getStringExtra(SearchActivity.EXTRA_KEYWORD);
             if (!TextUtils.isEmpty(kw)) {
+                SearchController search = controllers.search();
                 search.setKeyword(kw);
                 search.resetForNewKeyword(); // 新关键词：分类回「视频」、排序回默认
                 tabs.switchToSearchResults();

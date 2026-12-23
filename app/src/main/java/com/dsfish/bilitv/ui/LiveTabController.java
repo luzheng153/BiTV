@@ -164,7 +164,7 @@ final class LiveTabController {
             tv.setOnFocusChangeListener(new View.OnFocusChangeListener() {
                 @Override
                 public void onFocusChange(View v, boolean hasFocus) {
-                    new FocusEffect().onFocusChange(v, hasFocus);
+                    FocusEffect.INSTANCE.onFocusChange(v, hasFocus);
                     if (hasFocus) {
                         liveParentFocusIdx = idx;
                         scrollLiveIntoView(R.id.live_tabs_scroll, v);   // v3.0：只跟焦点滚，不刷列表
@@ -203,7 +203,7 @@ final class LiveTabController {
             tv.setOnFocusChangeListener(new View.OnFocusChangeListener() {
                 @Override
                 public void onFocusChange(View v, boolean hasFocus) {
-                    new FocusEffect().onFocusChange(v, hasFocus);
+                    FocusEffect.INSTANCE.onFocusChange(v, hasFocus);
                     if (hasFocus) {
                         liveChildFocusIdx = idx;
                         scrollLiveIntoView(R.id.live_sub_tabs_scroll, v);   // v3.0：只跟焦点滚，不刷列表

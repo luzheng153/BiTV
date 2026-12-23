@@ -61,7 +61,7 @@ public class LoginActivity extends AppCompatActivity {
                 requestQr();
             }
         });
-        btnRefresh.setOnFocusChangeListener(new FocusEffect());
+        btnRefresh.setOnFocusChangeListener(FocusEffect.INSTANCE);
 
         requestQr();
     }

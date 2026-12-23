@@ -85,7 +85,7 @@ public class FavActivity extends AppCompatActivity {
                 Anim.backOut(FavActivity.this);
             }
         });
-        btnBack.setOnFocusChangeListener(new FocusEffect());
+        btnBack.setOnFocusChangeListener(FocusEffect.INSTANCE);
 
         adapter = new CardAdapter(this, false, new CardAdapter.OnItemClick() {
             @Override

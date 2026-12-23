@@ -87,7 +87,7 @@ final class MainTabController {
                     switchTab(idx, false, true);
                 }
             });
-            tabs[i].setOnFocusChangeListener(new FocusEffect());
+            tabs[i].setOnFocusChangeListener(FocusEffect.INSTANCE);
         }
     }
 

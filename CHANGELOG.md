@@ -7,6 +7,10 @@
 
 | 版本 | versionCode | 日期 | 一句话 |
 |---|---|---|---|
+| v4.0.6 | 46 | 2026-12-23 | 修复小米盒子休眠唤醒后首页刷新不出来：监听息屏唤醒与网络恢复，清理 OkHttp DNS / 连接池 / 预取缓存并后台刷新当前列表，保留已有卡片和焦点；21 个测试类 / 97 个单元测试 |
+| v4.0.5 | 45 | 2026-12-23 | CDN 探测池改为 daemon 有界池，pickUrlFast 首成功即返回并取消剩余探测；PlayerPlaybackEngine 拆出 VodPlaybackSession / LivePlaybackSession；21 个测试类 / 97 个单元测试 |
+| v4.0.4 | 44 | 2026-12-23 | UP 主空间未登录登录闭环；FocusEffect 全局单例；PlayerPlaybackEngine 拆出清晰度/取流/起播三类；HomeFeedLoader 拆出分页结果应用器；21 个测试类 / 97 个单元测试 |
+| v4.0.3 | 43 | 2026-12-23 | 首屏线程调度与非首屏控制器分帧创建；CardAdapter 局部刷新与监听复用；HomeFeedLoader / PlaylistController 继续按职责拆分；20 个测试类 / 92 个单元测试 |
 | v4.0.2 | 42 | 2026-12-23 | 启动顺序优化：先请求并显示推荐页，再创建直播 / 热门 / 排行榜 / 搜索 / 设置控制器；安装包命名 BiTV-v4.0.2.apk |
 | v4.0.1 | 41 | 2026-12-23 | 默认首页推荐源改为桌面端 / PC；默认 CDN 线路改为 08h（旧版默认阿里云一次性迁移）；设置页默认项提示同步 |
 | v4.0.0 | 40 | 2026-12-23 | 架构拆分（BiliApi / 播放器 / 首页）；统一 HTTP 客户端、缓冲调优与预取、直播恢复与播放统计；充电专属提示与自动跳过、UP 主空间分页修复、二级菜单确定键切换与分区去重；R8 资源压缩 APK 约 2.72 MB；15 个测试类 / 72 个单元测试 |
@@ -43,6 +47,47 @@
 | v1.4 | 5 | 2026-12-13 | 搜索页瘦身 + 历史搜索 |
 | v1.3 | 4 | 2026-12-13 | 播放列表净化 + UP 主直播角标 |
 | v1.2 | 3 | 2026-12-13 | 首个带版本号的版本，设置改分级菜单 |
+
+---
+
+## v4.0.5 — 2026-12-23
+
+> 播放链路结构整理与 CDN 探测优化版本，`versionCode 45`，`versionName 4.0.5`；包名不变，可直接覆盖安装。
+
+- CDN 探测线程池改为 6 线程、daemon 线程、有界队列（24）的共享池；`pickUrlFast()` 改用 `CompletionService`，首个候选成功后立即返回并取消剩余探测任务，最多等待 6 秒。
+- `PlayerPlaybackEngine` 拆出 `VodPlaybackSession` 与 `LivePlaybackSession`：
+  - 点播会话负责预取缓存、杜比回退、点播换源重试和下一集预取；
+  - 直播会话负责直播取流、候选线路、指数退避重连和直播解码错误处理；
+  - 引擎保留共享门面、清晰度/取流/起播协调、网络变化与前后台恢复，原有行为不变。
+- `PlaybackErrorRecovery` 只保留点播错误恢复，直播错误处理移入 `LivePlaybackSession`。
+- 构建、Release 和 21 个测试类 / 97 个单元测试全部通过。
+- 安装包统一命名为 `BiTV-v4.0.5.apk`，mapping 同步为 `BiTV-v4.0.5-mapping.txt`。
+
+---
+
+## v4.0.4 — 2026-12-23
+
+> 交互闭环与结构拆分版本，`versionCode 44`，`versionName 4.0.4`；包名不变，可直接覆盖安装。
+
+- `SpaceActivity`：未登录时点击空态页直接打开登录页，登录返回后检测登录态变化并自动重新加载 UP 主投稿；退出登录时取消请求、清空列表并恢复登录提示。
+- `FocusEffect` 改为 `FocusEffect.INSTANCE` 全局单例，并替换所有页面和菜单控制器中的 `new FocusEffect()`。
+- `PlayerPlaybackEngine` 不再直接维护清晰度/编码状态、加载代际和媒体源构造，分别拆到 `PlaybackQualityController`、`PlaybackSourceLoader`、`PlaybackMediaLauncher`。
+- `HomeFeedLoader` 抽出 `HomeFeedPageApplier`，单独处理分页数据应用、缓存刷新、焦点与滚动锚点恢复。
+- 新增 `PlaybackQualityControllerTest`（5 个用例），覆盖默认档位、过滤排序、空档位回退、编码覆盖/重置与直播状态。
+- 安装包统一命名为 `BiTV-v4.0.4.apk`，mapping 同步为 `BiTV-v4.0.4-mapping.txt`。
+
+---
+
+## v4.0.3 — 2026-12-23
+
+> 启动与列表流畅度优化版本，`versionCode 43`，`versionName 4.0.3`；包名不变，可直接覆盖安装。
+
+- 启动时 `autoCleanCache()` 改走独立后台队列并延后到推荐页之后；账号昵称联网刷新也延后到推荐页之后，本地头像仍立即显示。
+- 推荐页返回后，直播 / 热门 / 排行榜 / 搜索 / 设置控制器按每帧一个错峰创建，避免主线程一次性初始化多个菜单造成掉帧。
+- `CardAdapter`：`clear()` 改用 `notifyItemRangeRemoved`；点击监听按 ViewHolder 复用；`FocusEffect` 复用并缓存插值器，减少列表滚动与焦点移动时的对象分配。
+- `HomeFeedLoader` 拆出 `HomeFeedCacheStore` 和 `HomeFavFolderLoader`；`PlaylistController` 拆出 `PlaylistPages` 和 `PlaylistPageRows`，原有 UI、焦点与播放行为保持不变。
+- 新增推荐源、CDN 旧值迁移、首页请求快照、缓存存取、播放列表数据相关单元测试；测试总数为 20 个测试类 / 92 个用例，全部通过。
+- 安装包统一命名为 `BiTV-v4.0.3.apk`，mapping 同步为 `BiTV-v4.0.3-mapping.txt`。
 
 ---
 

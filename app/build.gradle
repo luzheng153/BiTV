@@ -1,6 +1,6 @@
 apply plugin: 'com.android.application'
 
-def appVersionName = '4.0.2'
+def appVersionName = '4.0.6'
 
 // 独立签名（keystore.properties + keystore/bilitv.jks）；文件不存在时退回 debug 签名
 def keystorePropsFile = rootProject.file('keystore.properties')
@@ -19,7 +19,7 @@ android {
         minSdk 23
         targetSdk 28
         // 版本号从 1.2 起正式标注（1.0 / 1.1 是 GitHub 上的旧包，未写入界面）
-        versionCode 42
+        versionCode 46
         versionName appVersionName
 
         // 默认视频编码：默认 AVC（兼容性更稳）；带 -Pcodec=hevc 出「默认 HEVC」版
@@ -82,6 +82,7 @@ android {
 tasks.register('exportReleaseMapping', Copy) {
     from layout.buildDirectory.file('outputs/mapping/release/mapping.txt')
     into rootProject.file('mapping')
+    inputs.property('versionName', appVersionName)
     rename { "BiTV-v${appVersionName}-mapping.txt" }
 }
 tasks.matching { it.name == 'assembleRelease' }.configureEach {

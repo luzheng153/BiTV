@@ -46,6 +46,8 @@ final class UserHeaderController {
     private long lastUserRefreshAt = 0;
     /** 上次 updateUser 看到的登录态：未登录 -> 已登录时自动刷新当前需要登录的 Tab */
     private boolean lastLoginState;
+    /** 启动阶段先不发昵称网络请求，等推荐页出来后由 onStartupReady() 放行 */
+    private boolean startupNetworkDeferred = true;
 
     UserHeaderController(AppCompatActivity activity, Host host) {
         this.activity = activity;
@@ -66,7 +68,7 @@ final class UserHeaderController {
                 }
             }
         });
-        userArea.setOnFocusChangeListener(new FocusEffect());
+        userArea.setOnFocusChangeListener(FocusEffect.INSTANCE);
     }
 
     View getUserArea() {
@@ -96,6 +98,7 @@ final class UserHeaderController {
             refreshUserName();
         }
         if (!loginNow) return;
+        if (startupNetworkDeferred) return;
         long now = android.os.SystemClock.elapsedRealtime();
         if (lastUserRefreshAt > 0 && now - lastUserRefreshAt < USER_REFRESH_MIN_MS) return;
         lastUserRefreshAt = now;
@@ -117,6 +120,13 @@ final class UserHeaderController {
             public void onError(Exception e) {
             }
         });
+    }
+
+    /** 推荐页已经显示后放行昵称联网刷新，避免启动时和推荐请求抢 Async 线程池。 */
+    void onStartupReady() {
+        if (!startupNetworkDeferred) return;
+        startupNetworkDeferred = false;
+        updateUser();
     }
 
     /** 右上角账号区域：已登录显示头像，未登录显示「登录」两个字 */

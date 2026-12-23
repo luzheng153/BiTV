@@ -2,7 +2,7 @@
 
 小米盒子4（Android 6.0.1 / Amlogic S905L）专用的 B 站第三方客户端，为**遥控器**设计，纯 Java 实现、无广告、无原生库。
 
-**当前版本：v4.0.2**（`versionCode 42`，`minSdk 23` / `targetSdk 28`）
+**当前版本：v4.0.6**（`versionCode 46`，`minSdk 23` / `targetSdk 28`）
 
 - 下载安装包：[Releases](https://github.com/luzheng153/BiTV-AndroidTV/releases)
 - 本项目仅调用 B 站公开 Web / App 接口，仅供学习交流与个人使用。
@@ -82,7 +82,7 @@
 2. 用 U 盘拷到盒子安装，或通过 ADB 安装：
 
 ```bash
-adb install -r BiTV-v4.0.2.apk
+adb install -r BiTV-v4.0.6.apk
 ```
 
 覆盖安装（`-r`）会保留登录态、设置、历史记录与收藏；包名固定为 `com.dsfish.bilitv`。
@@ -99,9 +99,9 @@ adb install -r BiTV-v4.0.2.apk
 gradle --no-daemon --max-workers=2 testDebugUnitTest assembleRelease
 ```
 
-- 单元测试：15 个测试类、72 个 `@Test` 用例。
+- 单元测试：21 个测试类、97 个 `@Test` 用例。
 - Release APK 输出：`app/build/outputs/apk/release/app-release.apk`。
-- Release 已开启 R8 混淆与资源压缩，APK 约 2.72 MB；构建后自动导出 `mapping/BiTV-v4.0.2-mapping.txt` 用于还原崩溃堆栈。
+- Release 已开启 R8 混淆与资源压缩，APK 约 2.72 MB；构建后自动导出 `mapping/BiTV-v4.0.6-mapping.txt` 用于还原崩溃堆栈。
 - 未配置签名文件时自动退回 debug 签名；默认解码 AVC，可用 `-Pcodec=hevc` 构建默认 HEVC 版本。
 
 ---
@@ -120,7 +120,7 @@ app/src/main/java/com/dsfish/bilitv/
 └── BiliApplication.java / AppLog.java
 
 app/src/main/res/     # 布局、样式、矢量图标与位图资源
-app/src/test/         # 15 个纯 JVM 测试类（72 个用例）
+app/src/test/         # 21 个纯 JVM 测试类（97 个用例）
 app/build.gradle      # 版本号与依赖
 ```
 
@@ -142,6 +142,27 @@ app/build.gradle      # 版本号与依赖
 ---
 
 ## 七、版本历史
+
+### v4.0.5（versionCode 45）
+
+- CDN 探测池治理：`PlayUrlSupport.PROBE_POOL` 改为 daemon 线程、有界队列的共享池，`pickUrlFast()` 使用 `CompletionService` 在首个候选成功后立即返回并取消剩余探测。
+- 播放器继续拆分：`PlayerPlaybackEngine` 保留共享门面和状态，点播与直播分别拆到 `VodPlaybackSession`、`LivePlaybackSession`；点播错误恢复与直播重连逻辑解耦，原有播放、换源和重试行为保持不变。
+
+### v4.0.4（versionCode 44）
+
+- UP 主空间未登录空态页现在按确定键可直接进入登录页，登录返回后自动重新加载投稿列表；退出登录时清空列表并恢复登录提示。
+- `FocusEffect` 改为全局单例，首页菜单、卡片、搜索、空间等页面不再重复创建焦点监听器对象。
+- 播放器继续拆分：`PlayerPlaybackEngine` 抽出 `PlaybackQualityController`（清晰度/编码/音频状态）、`PlaybackSourceLoader`（取流代际与取消）和 `PlaybackMediaLauncher`（起播与 HUD），原有播放行为不变。
+- `HomeFeedLoader` 抽出 `HomeFeedPageApplier`，单独负责列表替换/追加、缓存刷新、焦点与滚动锚点恢复。
+- 新增 `PlaybackQualityControllerTest`，测试总数为 21 个测试类 / 97 个用例。
+
+### v4.0.3（versionCode 43）
+
+- 首屏体验优化：缓存清理和账号昵称联网刷新延后到推荐页之后，避免启动时占用请求线程池；非首屏控制器每帧创建一个，减少首屏掉帧。
+- 列表优化：`CardAdapter` 清空列表改用局部移除通知，点击监听复用，焦点动画复用插值器，减少滚动与切 Tab 时的对象分配。
+- 架构拆分：`HomeFeedLoader` 拆出 `HomeFeedCacheStore` / `HomeFavFolderLoader`，`PlaylistController` 拆出 `PlaylistPages` / `PlaylistPageRows`，职责更清晰，行为保持不变。
+- 单元测试补充到 20 个测试类 / 92 个用例，覆盖推荐源默认值、CDN 旧值迁移、首页请求快照、缓存存取和播放列表分 P 逻辑。
+- 兼容 Android 6.0.1 小米盒子4，安装包命名为 `BiTV-v4.0.3.apk`。
 
 ### v4.0.2（versionCode 42）
 

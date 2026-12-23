@@ -70,9 +70,9 @@ public class SearchActivity extends AppCompatActivity {
             }
         });
 
-        btnSearch.setOnFocusChangeListener(new FocusEffect());
-        btnCancel.setOnFocusChangeListener(new FocusEffect());
-        btnClearHistory.setOnFocusChangeListener(new FocusEffect());
+        btnSearch.setOnFocusChangeListener(FocusEffect.INSTANCE);
+        btnCancel.setOnFocusChangeListener(FocusEffect.INSTANCE);
+        btnClearHistory.setOnFocusChangeListener(FocusEffect.INSTANCE);
         input.setNextFocusDownId(R.id.btn_search);
         btnSearch.setNextFocusUpId(R.id.input);
         btnCancel.setNextFocusUpId(R.id.input);
@@ -199,7 +199,7 @@ public class SearchActivity extends AppCompatActivity {
             chip.setBackgroundResource(R.drawable.bg_card);
             chip.setFocusable(true);
             chip.setFocusableInTouchMode(false);
-            chip.setOnFocusChangeListener(new FocusEffect());
+            chip.setOnFocusChangeListener(FocusEffect.INSTANCE);
             chip.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {

@@ -5,9 +5,7 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 
-import com.dsfish.bilitv.util.Diag;
 import com.dsfish.bilitv.util.PlaybackStats;
-import com.dsfish.bilitv.util.Sp;
 import com.google.android.exoplayer2.ExoPlayer;
 import com.google.android.exoplayer2.PlaybackException;
 
@@ -18,8 +16,6 @@ import com.google.android.exoplayer2.PlaybackException;
 final class PlaybackErrorRecovery {
 
     interface Host {
-        boolean isLive();
-
         boolean isForeground();
 
         ExoPlayer getPlayer();
@@ -47,8 +43,6 @@ final class PlaybackErrorRecovery {
         void stopForReload();
 
         void load(boolean resetVodRetry);
-
-        void retryLive(String why);
 
         void replayVodCandidate(String url, String vUrl, String aUrl, PlaybackSource r);
 
@@ -142,22 +136,10 @@ final class PlaybackErrorRecovery {
     }
 
     /**
-     * 处理播放器错误：直播换源/降编码、杜比音轨回退、HEVC→AVC、降清晰度、点播断流换源。
+     * 处理点播播放器错误：杜比音轨回退、HEVC→AVC、降清晰度、点播断流换源。
      * 返回 true 表示已经接管重试，false 表示由界面提示最终失败。
      */
     boolean handlePlaybackError(PlaybackException error) {
-        Diag.recordPlayError("播放错误 " + error.getErrorCodeName()
-                + (android.text.TextUtils.isEmpty(error.getMessage()) ? "" : "：" + error.getMessage()));
-        if (host.isLive()) {
-            if (host.currentCodec() == 12 && PlaybackErrorRules.isVideoCodecError(error)) {
-                host.setReloadCodecOverride(7);
-                Sp.putSync("playing", "");
-                com.dsfish.bilitv.AppLog.w("BiliTV", "live HEVC decode error, retry as AVC");
-            }
-            host.retryLive(error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
-                    ? PlaybackStats.REASON_LIVE_BEHIND : PlaybackStats.REASON_LIVE_IO);
-            return true;
-        }
         // 杜比 / Hi-Res 音轨在这台机器上起不来时，自动退回 AAC 重试一次
         String audioCodec = host.currentAudioCodec();
         if (!host.noDolby() && ("DOLBY".equals(audioCodec) || "FLAC".equals(audioCodec))) {

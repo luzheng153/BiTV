@@ -1,6 +1,5 @@
 package com.dsfish.bilitv.ui;
 
-import android.text.TextUtils;
 import android.view.View;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -39,42 +38,43 @@ final class HomeFeedLoader {
         void onRecommendLoaded();
     }
 
-    private final AppCompatActivity activity;
-    private final Host host;
-    private final RecyclerView recycler;
-    private final CardAdapter adapter;
-    private final TextView emptyView;
-    private final HomeFocusNavigator focusNav;
+    final AppCompatActivity activity;
+    final Host host;
+    final RecyclerView recycler;
+    final CardAdapter adapter;
+    final TextView emptyView;
+    final HomeFocusNavigator focusNav;
     private final HomeControllerProvider controllers;
 
     /** 正在加载数据的 Tab（-1 = 空闲）。按 Tab 记而不是一个全局 boolean */
-    private int loadingTab = -1;
+    int loadingTab = -1;
     /** 列表加载代际：切 Tab / 换分类 / 换排序 / 点当前 Tab 刷新时自增 */
     private int listSeq = 0;
-    private boolean hasMore = true;
-    private int pageNo = 1;
-    private String dynOffset = "";
-    private boolean firstLoad = true;
+    boolean hasMore = true;
+    int pageNo = 1;
+    String dynOffset = "";
+    boolean firstLoad = true;
     /** 搜索关键词、历史翻页游标 */
-    private long hisMax = 0;
-    private long hisViewAt = 0;
-    private String hisBusiness = "";
+    long hisMax = 0;
+    long hisViewAt = 0;
+    String hisBusiness = "";
     /** 在最后一行按下键触发了加载：数据回来后自动往下翻一行 */
-    private boolean pendingDownAfterLoad = false;
+    boolean pendingDownAfterLoad = false;
     /** 在飞的列表 / 收藏夹请求：切 Tab、换分类或页面销毁时立刻取消 */
-    private Async.Job favJob;
+    private final HomeFavFolderLoader favLoader = new HomeFavFolderLoader();
     private Async.Job listJob;
 
     // ---------- 首页各 Tab 内存缓存（先显示缓存，再后台刷新第 1 页） ----------
-    private final HomeFeedCache feedCache = new HomeFeedCache();
+    final HomeFeedCacheStore cacheStore = new HomeFeedCacheStore();
     /** 当前列表来自缓存，等 loadMore() 发起第 1 页刷新 */
-    private boolean restoringCache = false;
+    boolean restoringCache = false;
     /** 第 1 页刷新请求已经在路上 */
-    private boolean refreshingCache = false;
+    boolean refreshingCache = false;
     /** 用户主动切换 Tab / 分类后，等这一页数据落盘再把焦点交给列表第一格 */
-    private boolean focusListWhenLoaded = false;
+    boolean focusListWhenLoaded = false;
     /** 各 Tab（按缓存 key 区分分类/搜索/分区）离开时的首个可见项位置，切回来时恢复 */
     private final Map<String, int[]> savedPositions = new HashMap<>();
+    private final HomeFeedPageApplier pageApplier;
 
     HomeFeedLoader(AppCompatActivity activity, Host host,
                    RecyclerView recycler, CardAdapter adapter, TextView emptyView,
@@ -86,6 +86,7 @@ final class HomeFeedLoader {
         this.emptyView = emptyView;
         this.focusNav = focusNav;
         this.controllers = controllers;
+        this.pageApplier = new HomeFeedPageApplier(this);
     }
 
     int getLoadingTab() {
@@ -155,15 +156,54 @@ final class HomeFeedLoader {
         loadMore();
     }
 
+    /**
+     * 盒子休眠唤醒 / 网络恢复后刷新当前页：有内容时保留旧卡片做后台第 1 页刷新，
+     * 避免清空列表导致焦点丢失；空列表则重新走正常首屏加载。
+     */
+    void refreshCurrentTab() {
+        final int tab = host.getCurrentTab();
+        if (tab == MainActivity.TAB_SEARCH && android.text.TextUtils.isEmpty(host.getKeyword())) {
+            return;
+        }
+        if ((tab == MainActivity.TAB_DYNAMIC || tab == MainActivity.TAB_FOLLOW
+                || tab == MainActivity.TAB_HISTORY || tab == MainActivity.TAB_FAV)
+                && !com.dsfish.bilitv.util.Sp.isLogin()) {
+            return;
+        }
+        if (tab == MainActivity.TAB_FAV) {
+            listSeq++;
+            cancelJobs();
+            loadingTab = -1;
+            loadFavFolders(false);
+            return;
+        }
+        if (adapter.getItemCount() == 0) {
+            reloadCurrentList(false);
+            return;
+        }
+        listSeq++;
+        cancelJobs();
+        loadingTab = -1;
+        restoringCache = true;
+        refreshingCache = false;
+        pendingDownAfterLoad = false;
+        pageNo = 1;
+        dynOffset = "";
+        hisMax = 0;
+        hisViewAt = 0;
+        hisBusiness = "";
+        hasMore = true;
+        firstLoad = false;
+        focusListWhenLoaded = false;
+        loadMore();
+    }
+
     private void cancelJobs() {
         if (listJob != null) {
             listJob.cancel();
             listJob = null;
         }
-        if (favJob != null) {
-            favJob.cancel();
-            favJob = null;
-        }
+        favLoader.cancel();
     }
 
     void destroy() {
@@ -173,7 +213,7 @@ final class HomeFeedLoader {
 
     /** 退出登录时清空首页缓存，避免上一个账号的收藏 / 历史 / 动态残留。 */
     void clearCache() {
-        feedCache.clear();
+        cacheStore.clear();
         savedPositions.clear();
         restoringCache = false;
         refreshingCache = false;
@@ -208,52 +248,8 @@ final class HomeFeedLoader {
         });
     }
 
-    private String cacheKeyForCurrentTab() {
-        int tab = host.getCurrentTab();
-        switch (tab) {
-            case MainActivity.TAB_RCMD:
-                return "rcmd";
-            case MainActivity.TAB_HOT: {
-                HotController hot = controllers.hot();
-                return "hot:" + hot.getMode() + ":"
-                        + (hot.getMode() == HotController.MODE_WEEKLY ? hot.weeklyNumber() : 0);
-            }
-            case MainActivity.TAB_RANK:
-                return "rank:" + controllers.rank().getIdx();
-            case MainActivity.TAB_LIVE: {
-                LiveTabController live = controllers.live();
-                int p = live.getParentIdx();
-                int c = live.getChildIdx();
-                List<BiliApi.LiveArea> areas = live.getAreas();
-                long areaId = 0;
-                int childId = 0;
-                if (p >= 0 && p < areas.size()) {
-                    BiliApi.LiveArea area = areas.get(p);
-                    areaId = area.id;
-                    if (c > 0 && c <= area.children.size()) childId = area.children.get(c - 1).id;
-                }
-                return "live:" + p + ":" + c + ":" + areaId + ":" + childId;
-            }
-            case MainActivity.TAB_FOLLOW:
-                return "follow";
-            case MainActivity.TAB_BANGUMI:
-                return "bangumi";
-            case MainActivity.TAB_FILM:
-                return "film";
-            case MainActivity.TAB_DYNAMIC:
-                return "dynamic";
-            case MainActivity.TAB_HISTORY:
-                return "history";
-            case MainActivity.TAB_SEARCH: {
-                SearchController search = controllers.search();
-                return "search:" + host.getKeyword() + ":" + search.getType() + ":"
-                        + search.getOrder();
-            }
-            case MainActivity.TAB_FAV:
-                return "fav";
-            default:
-                return "tab:" + tab;
-        }
+    String cacheKeyForCurrentTab() {
+        return cacheStore.keyFor(host.getCurrentTab(), host.getKeyword(), controllers);
     }
 
     /**
@@ -261,7 +257,7 @@ final class HomeFeedLoader {
      * 随后 loadMore() 会从第 1 页后台刷新，成功后整份替换，失败则保留缓存并继续可用。
      */
     boolean restoreCacheForCurrentTab(boolean focusList) {
-        HomeFeedCache.Entry c = feedCache.get(cacheKeyForCurrentTab());
+        HomeFeedCache.Entry c = cacheStore.get(cacheKeyForCurrentTab());
         if (c == null || c.items == null || c.items.isEmpty()) return false;
         adapter.clear();
         adapter.addAll(new ArrayList<>(c.items));
@@ -288,7 +284,7 @@ final class HomeFeedLoader {
         return true;
     }
 
-    private void saveCacheForTab(int tab) {
+    void saveCacheForTab(int tab) {
         if (host.getCurrentTab() != tab) return;
         HomeFeedCache.Entry c = new HomeFeedCache.Entry();
         c.items = new ArrayList<>(adapter.getData());
@@ -298,7 +294,7 @@ final class HomeFeedLoader {
         c.hisMax = hisMax;
         c.hisViewAt = hisViewAt;
         c.hisBusiness = hisBusiness;
-        feedCache.put(cacheKeyForCurrentTab(), c);
+        cacheStore.put(cacheKeyForCurrentTab(), c);
     }
 
     void showEmpty(String text) {
@@ -323,43 +319,14 @@ final class HomeFeedLoader {
         if (firstLoad && adapter.getItemCount() == 0) {
             showEmpty(activity.getString(R.string.loading));
         }
-
-        if (favJob != null) favJob.cancel();
-        favJob = Async.go(activity, new Async.Task<List<BiliApi.FavFolder>>() {
+        favLoader.load(activity, new HomeFavFolderLoader.Callback() {
             @Override
-            public List<BiliApi.FavFolder> run() throws Exception {
-                List<BiliApi.FavFolder> fs = BiliApi.favFolders();
-                int n = Math.min(fs.size(), 16);
-                for (int i = 0; i < n; i++) {
-                    BiliApi.FavFolder f = fs.get(i);
-                    if (TextUtils.isEmpty(f.cover)) f.cover = BiliApi.favFolderCover(f.id);
-                }
-                return fs;
-            }
-        }, new Async.Callback<List<BiliApi.FavFolder>>() {
-            @Override
-            public void onSuccess(List<BiliApi.FavFolder> fs) {
+            public void onLoaded(List<CardItem> items) {
                 if (!host.isUiAlive() || lSeq != listSeq) return;
                 if (loadingTab == MainActivity.TAB_FAV) loadingTab = -1;
                 if (host.getCurrentTab() != MainActivity.TAB_FAV) return;
-                List<CardItem> items = new ArrayList<>();
-                for (BiliApi.FavFolder f : fs) {
-                    CardItem c = new CardItem();
-                    c.type = CardItem.TYPE_FOLDER;
-                    c.mediaId = f.id;
-                    c.title = f.title;
-                    c.cover = f.cover;
-                    c.priv = f.priv;
-                    // 作者位：别人的收藏夹标出收藏者，自己的留空
-                    c.author = f.mine ? "" : ("@" + (f.upperName == null ? "" : f.upperName));
-                    // 时长位拿来显示视频数
-                    c.badge = f.mediaCount + " 个视频";
-                    if (!f.mine) c.corner = "收藏";
-                    else if (f.priv) c.corner = "私密";
-                    items.add(c);
-                }
                 if (items.isEmpty()) {
-                    feedCache.remove(cacheKeyForCurrentTab());
+                    cacheStore.remove(cacheKeyForCurrentTab());
                     showEmpty("还没有收藏夹");
                     emptyView.requestFocus();
                     return;
@@ -442,122 +409,7 @@ final class HomeFeedLoader {
                 if (sameTab && loadingTab == tab) loadingTab = -1;
                 if (sameTab) firstLoad = false;
                 if (!sameTab) return;   // 期间切了 Tab，丢弃（loadingTab 也不能碰，那是新 Tab 的）
-                final boolean wasCacheRefresh = refreshingCache;
-                refreshingCache = false;
-                final boolean wantFocusList = focusListWhenLoaded;
-                focusListWhenLoaded = false;
-
-                List<CardItem> items = page.items;
-                if (items.isEmpty() && (wasCacheRefresh || adapter.getItemCount() == 0)) {
-                    if (wasCacheRefresh) adapter.clear();
-                    // 空页不能把旧的分页游标 / firstLoad 留着：否则点空态会拿旧页码 / 旧 offset 再请求
-                    pageNo = 1;
-                    dynOffset = "";
-                    hisMax = 0;
-                    hisViewAt = 0;
-                    hisBusiness = "";
-                    hasMore = true;      // 允许点空态从第 1 页重试
-                    firstLoad = true;
-                    focusListWhenLoaded = false;
-                    feedCache.remove(cacheKeyForCurrentTab());
-                    showEmpty(emptyTextFor(tab));
-                    notifyRecommendLoaded(tab);
-                    return;
-                }
-                hideEmpty();
-                int keepFocus = focusNav.focusedItemPosition();
-                final int anchorPos = focusNav.firstVisiblePosition();
-                final int anchorTop = focusNav.firstChildTop();
-                // 云端历史翻页时相邻两页可能重一条，按 bvid / epId 去重；
-                // 关注开播按 roomid 去重（2.8.2：接口有时回重复房间，列表不能重复堆卡）
-                HomeFeedDedupe.Result deduped = HomeFeedDedupe.filter(
-                        tab, items, adapter.getData(), wasCacheRefresh);
-                items = deduped.items;
-                if (deduped.followExhausted) hasMore = false;
-                if (wasCacheRefresh) {
-                    // 后台刷新成功：整份替换缓存，保留用户当前卡片焦点（按位置夹到新列表范围）
-                    adapter.clear();
-                    adapter.addAll(items);
-                    if (keepFocus >= 0 && adapter.getItemCount() > 0) {
-                        focusNav.focusItemAt(Math.min(keepFocus, adapter.getItemCount() - 1));
-                    } else if (anchorPos >= 0 && adapter.getItemCount() > 0) {
-                        focusNav.restoreAfterInsert(
-                                Math.min(anchorPos, adapter.getItemCount() - 1), anchorTop, -1);
-                    }
-                } else {
-                    adapter.addAll(items);
-                    // 追加数据会让 RecyclerView 重排：电视上焦点常掉回列表顶部，视野直接跳到开头。
-                    // 记下追加前的可视锚点（第一条的位置 + 偏移）和焦点位置，插完原样还原。
-                    focusNav.restoreAfterInsert(anchorPos, anchorTop, keepFocus);
-                }
-                // 关注开播已经「一页全拉完」，任何情况下都不再往下翻（否则会反复请求同一批数据）
-                hasMore = tab == MainActivity.TAB_FOLLOW ? false : page.hasMore;
-                if (pendingDownAfterLoad) {
-                    pendingDownAfterLoad = false;
-                    if (hasMore || adapter.getItemCount() > keepFocus + MainActivity.SPAN) {
-                        View f = activity.getCurrentFocus();
-                        View itemView = f == null ? null : recycler.findContainingItemView(f);
-                        View target = itemView;
-                        if (target == null && recycler.getChildCount() > 0) {
-                            target = recycler.getChildAt(0);
-                        }
-                        if (target != null) {
-                            final int p0 = recycler.getChildAdapterPosition(target);
-                            final int targetPos = p0 + MainActivity.SPAN;
-                            if (p0 >= 0 && targetPos < adapter.getItemCount()) {
-                                // 等恢复锚点的那次 post 执行完，再平滑滚到新一页的第一行
-                                recycler.postDelayed(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        RecyclerView.LayoutManager lmx = recycler.getLayoutManager();
-                                        if (!(lmx instanceof LinearLayoutManager)) return;
-                                        View from = ((LinearLayoutManager) lmx).findViewByPosition(p0);
-                                        if (from == null) {
-                                            View cf = activity.getCurrentFocus();
-                                            from = cf == null ? null : recycler.findContainingItemView(cf);
-                                        }
-                                        if (from != null) focusNav.smoothScrollNextRowIntoView(targetPos, from);
-                                    }
-                                }, 80);
-                            }
-                        }
-                    }
-                }
-                pageNo = page.nextPage > 0 ? page.nextPage : pn + 1;
-                dynOffset = page.nextOffset;
-                if (tab == MainActivity.TAB_HISTORY) {
-                    try {
-                        hisMax = Long.parseLong(page.nextOffset);
-                    } catch (Exception ignored) {
-                    }
-                    hisViewAt = page.nextViewAt;
-                    hisBusiness = page.nextBusiness == null ? "" : page.nextBusiness;
-                }
-                saveCacheForTab(tab);
-
-                if (wantFocusList) {
-                    // 用户主动切 Tab / 换分类 / 提交搜索：数据回来后直接把焦点交给列表第一格
-                    recycler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            focusNav.focusFirstItem();
-                        }
-                    });
-                } else if (!wasCacheRefresh && adapter.getItemCount() == items.size()) {
-                    // 用户已用返回键把焦点退回顶部栏时，数据回来不要再抢回卡片。
-                    // post 一次等 LayoutManager 布局完成，否则 findViewByPosition(0) 为 null、
-                    // 焦点落到 RecyclerView 本身，上下键就跳到顶部 Tab 而不是二级菜单。
-                    View ff = activity.getCurrentFocus();
-                    if (ff == null || focusNav.inContentArea(ff)) {
-                        recycler.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                focusNav.focusFirstItem();
-                            }
-                        });
-                    }
-                }
-                notifyRecommendLoaded(tab);
+                pageApplier.apply(tab, pn, page);
             }
 
             @Override
@@ -586,11 +438,11 @@ final class HomeFeedLoader {
         });
     }
 
-    private void notifyRecommendLoaded(int tab) {
+    void notifyRecommendLoaded(int tab) {
         if (tab == MainActivity.TAB_RCMD) host.onRecommendLoaded();
     }
 
-    private String emptyTextFor(int tab) {
+    String emptyTextFor(int tab) {
         switch (tab) {
             case MainActivity.TAB_SEARCH: return "没有找到相关" + controllers.search().typeName();
             case MainActivity.TAB_HISTORY: return activity.getString(R.string.history_empty);

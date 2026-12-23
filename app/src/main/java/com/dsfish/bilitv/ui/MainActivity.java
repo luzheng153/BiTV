@@ -1,7 +1,13 @@
 package com.dsfish.bilitv.ui;
 
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -13,10 +19,13 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.dsfish.bilitv.R;
+import com.dsfish.bilitv.api.BiliApi;
 import com.dsfish.bilitv.api.Http;
 import com.dsfish.bilitv.model.CardItem;
+import com.dsfish.bilitv.player.PlayerActivity;
 import com.dsfish.bilitv.util.Async;
 import com.dsfish.bilitv.util.CacheCleaner;
+import com.dsfish.bilitv.util.NetworkMonitor;
 import com.dsfish.bilitv.util.PlaySettings;
 import com.dsfish.bilitv.util.Sp;
 
@@ -65,6 +74,15 @@ public class MainActivity extends AppCompatActivity implements HomeControllerPro
     private MainInputRouter inputRouter;
     /** 推荐页返回后再创建其余 Tab / 设置控制器，避免抢首屏请求；只做一次 */
     private boolean secondaryControllersWarmed = false;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    /** 盒子休眠/网络恢复后的首页缓存修复 */
+    private NetworkMonitor networkMonitor;
+    private BroadcastReceiver screenReceiver;
+    private boolean screenOffSeen = false;
+    private boolean networkChangedWhilePaused = false;
+    private boolean resumed = false;
+    private PowerManager powerManager;
+    private boolean screenInteractiveAtPause = true;
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -74,7 +92,6 @@ public class MainActivity extends AppCompatActivity implements HomeControllerPro
         Sp.init(this);
         MainStartup.checkLastPlayCrash(this);
         Http.ensureBuvid();
-        autoCleanCache();
         MainStartup.handleIntent(this);
 
         recycler = findViewById(R.id.recycler);
@@ -105,7 +122,7 @@ public class MainActivity extends AppCompatActivity implements HomeControllerPro
                 settings().showCodecSettings();
             }
         });
-        settingsBtn.setOnFocusChangeListener(new FocusEffect());
+        settingsBtn.setOnFocusChangeListener(FocusEffect.INSTANCE);
 
         adapter = new CardAdapter(this, false, new CardAdapter.OnItemClick() {
             @Override
@@ -154,17 +171,75 @@ public class MainActivity extends AppCompatActivity implements HomeControllerPro
                 focusNav, this);
 
         tabController.switchTab(TAB_RCMD, false);
-        userHeader.updateUser();
+        // 本地头像先显示；联网刷新昵称延后到推荐页返回后，避免启动时和推荐请求抢线程池
         userHeader.refreshUserName();
+
+        // 休眠前 OkHttp 的连接池/DNS 缓存可能还留着失效连接，网络变化或息屏唤醒后统一清掉并刷新当前页
+        powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        networkMonitor = new NetworkMonitor(this);
+        networkMonitor.start(new NetworkMonitor.Listener() {
+            @Override
+            public void onNetworkChanged() {
+                onNetworkRecovered();
+            }
+        });
+        screenReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                String action = intent == null ? null : intent.getAction();
+                if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                    screenOffSeen = true;
+                } else if (Intent.ACTION_SCREEN_ON.equals(action) && screenOffSeen) {
+                    screenOffSeen = false;
+                    if (resumed) onNetworkRecovered();
+                    else networkChangedWhilePaused = true;
+                }
+            }
+        };
+        IntentFilter screenFilter = new IntentFilter();
+        screenFilter.addAction(Intent.ACTION_SCREEN_OFF);
+        screenFilter.addAction(Intent.ACTION_SCREEN_ON);
+        registerReceiver(screenReceiver, screenFilter);
+    }
+
+    /** 网络切换 / 盒子息屏唤醒：清 DNS、连接池与预取地址，然后刷新当前列表。 */
+    private void onNetworkRecovered() {
+        BiliApi.clearNetworkCaches();
+        PlayerActivity.clearPrefetchCache();
+        if (!isUiAlive()) return;
+        if (resumed && feed != null) {
+            networkChangedWhilePaused = false;
+            feed.refreshCurrentTab();
+        } else {
+            networkChangedWhilePaused = true;
+        }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         // 已登录账号禁止开启「免登录查看1080P视频」：登录态不管从哪进来，回来都强制关掉
         if (Sp.isLogin()) PlaySettings.forceOff();
         if (searchEntry != null) searchEntry.onResume();
         userHeader.updateUser();
+        boolean wokeFromSleep = !screenInteractiveAtPause
+                && (powerManager == null || powerManager.isInteractive());
+        screenInteractiveAtPause = true;
+        if (screenOffSeen || networkChangedWhilePaused || wokeFromSleep) {
+            screenOffSeen = false;
+            networkChangedWhilePaused = false;
+            BiliApi.clearNetworkCaches();
+            PlayerActivity.clearPrefetchCache();
+            if (feed != null) feed.refreshCurrentTab();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        resumed = false;
+        screenInteractiveAtPause = powerManager == null || powerManager.isInteractive();
+        super.onPause();
     }
 
     
@@ -269,17 +344,35 @@ public class MainActivity extends AppCompatActivity implements HomeControllerPro
     public void onRecommendLoaded() {
         if (secondaryControllersWarmed) return;
         secondaryControllersWarmed = true;
-        recycler.post(new Runnable() {
+        mainHandler.post(new Runnable() {
             @Override
             public void run() {
                 if (!isUiAlive()) return;
-                hot();
-                rank();
-                live();
-                search();
-                settings();
+                // 首屏已经出来：缓存清理走独立后台队列，账号昵称再联网刷新
+                autoCleanCache();
+                userHeader.onStartupReady();
+                warmSecondaryControllers(0);
             }
         });
+    }
+
+    /** 非首屏控制器每帧只创建一个，避免推荐页刚出来时主线程一次性创建多个菜单造成掉帧。 */
+    private void warmSecondaryControllers(final int step) {
+        if (!isUiAlive()) return;
+        switch (step) {
+            case 0: live(); break;
+            case 1: hot(); break;
+            case 2: rank(); break;
+            case 3: search(); break;
+            case 4: settings(); break;
+            default: return;
+        }
+        mainHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                warmSecondaryControllers(step + 1);
+            }
+        }, 16L);
     }
 
     // ================= 控制器 Host =================
@@ -379,26 +472,24 @@ public class MainActivity extends AppCompatActivity implements HomeControllerPro
         }
     }
 
-    /** 启动时检查缓存：超过 200 MB 自动清一次（后台线程，不挡首屏） */
+    /** 首屏之后清理缓存：走独立的 FIRE 后台队列，不占用用户等待请求的 4 线程池 */
     private void autoCleanCache() {
-        Async.go(this, new Async.Task<Long>() {
+        Async.fire(new Async.Task<Void>() {
             @Override
-            public Long run() throws Exception {
-                return CacheCleaner.autoCleanIfNeeded(getApplicationContext());
-            }
-        }, new Async.Callback<Long>() {
-            @Override
-            public void onSuccess(Long freed) {
-                if (!isUiAlive()) return;
-                if (freed != null && freed > 0) {
-                    Toast.makeText(MainActivity.this,
-                            "已自动清理 " + CacheCleaner.format(freed) + " 缓存",
-                            Toast.LENGTH_SHORT).show();
+            public Void run() throws Exception {
+                final long freed = CacheCleaner.autoCleanIfNeeded(getApplicationContext());
+                if (freed > 0) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!isUiAlive()) return;
+                            Toast.makeText(MainActivity.this,
+                                    "已自动清理 " + CacheCleaner.format(freed) + " 缓存",
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    });
                 }
-            }
-
-            @Override
-            public void onError(Exception e) {
+                return null;
             }
         });
     }
@@ -482,6 +573,16 @@ public class MainActivity extends AppCompatActivity implements HomeControllerPro
     @Override
     protected void onDestroy() {
         destroyedMain = true;
+        resumed = false;
+        if (networkMonitor != null) networkMonitor.stop();
+        if (screenReceiver != null) {
+            try {
+                unregisterReceiver(screenReceiver);
+            } catch (Exception ignored) {
+            }
+            screenReceiver = null;
+        }
+        mainHandler.removeCallbacksAndMessages(null);
         if (feed != null) feed.destroy();
         if (hot != null) hot.destroy();
         if (rank != null) rank.destroy();

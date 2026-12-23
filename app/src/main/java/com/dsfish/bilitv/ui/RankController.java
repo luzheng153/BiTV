@@ -102,7 +102,7 @@ final class RankController {
             tv.setOnFocusChangeListener(new View.OnFocusChangeListener() {
                 @Override
                 public void onFocusChange(View v, boolean hasFocus) {
-                    new FocusEffect().onFocusChange(v, hasFocus);
+                    FocusEffect.INSTANCE.onFocusChange(v, hasFocus);
                     if (hasFocus) {
                         rankFocusIdx = idx;
                         scrollRankIntoView(v);

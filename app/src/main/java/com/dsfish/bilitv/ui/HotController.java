@@ -79,7 +79,7 @@ final class HotController {
         hotVideoTab.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override
             public void onFocusChange(View v, boolean hasFocus) {
-                new FocusEffect().onFocusChange(v, hasFocus);
+                FocusEffect.INSTANCE.onFocusChange(v, hasFocus);
             }
         });
         hotWeeklyTab.setOnClickListener(new View.OnClickListener() {
@@ -91,7 +91,7 @@ final class HotController {
         hotWeeklyTab.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override
             public void onFocusChange(View v, boolean hasFocus) {
-                new FocusEffect().onFocusChange(v, hasFocus);
+                FocusEffect.INSTANCE.onFocusChange(v, hasFocus);
             }
         });
         updateHotTabStyle();
@@ -238,7 +238,7 @@ final class HotController {
             tv.setOnFocusChangeListener(new View.OnFocusChangeListener() {
                 @Override
                 public void onFocusChange(View v, boolean hasFocus) {
-                    new FocusEffect().onFocusChange(v, hasFocus);
+                    FocusEffect.INSTANCE.onFocusChange(v, hasFocus);
                     if (hasFocus) {
                         weeklyFocusIdx = idx;
                         scrollWeeklyIntoView(v);

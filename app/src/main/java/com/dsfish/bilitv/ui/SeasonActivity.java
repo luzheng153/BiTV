@@ -115,7 +115,7 @@ public class SeasonActivity extends AppCompatActivity {
                 Anim.backOut(SeasonActivity.this);
             }
         });
-        btnBack.setOnFocusChangeListener(new FocusEffect());
+        btnBack.setOnFocusChangeListener(FocusEffect.INSTANCE);
 
         adapter = new CardAdapter(this, false, new CardAdapter.OnItemClick() {
             @Override

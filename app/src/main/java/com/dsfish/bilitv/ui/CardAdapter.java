@@ -40,6 +40,7 @@ public class CardAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private final Context ctx;
     private final List<CardItem> data = new ArrayList<>();
     private final OnItemClick click;
+    private static final FocusEffect FOCUS_EFFECT = FocusEffect.INSTANCE;
     private boolean dynamicMode;
     private OnCardFocus cardFocus;
 
@@ -62,8 +63,10 @@ public class CardAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     }
 
     public void clear() {
+        int count = data.size();
+        if (count == 0) return;
         data.clear();
-        notifyDataSetChanged();
+        notifyItemRangeRemoved(0, count);
     }
 
     public void addAll(List<CardItem> items) {
@@ -92,18 +95,31 @@ public class CardAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         v.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override
             public void onFocusChange(View view, boolean hasFocus) {
-                new FocusEffect().onFocusChange(view, hasFocus);
+                FOCUS_EFFECT.onFocusChange(view, hasFocus);
                 if (hasFocus && cardFocus != null) cardFocus.onCardFocus(view);
             }
         });
-        if (viewType == VT_DYNAMIC) return new DynHolder(v);
-        if (viewType == VT_ZONE) return new ZoneHolder(v);
-        return new CardHolder(v);
+        final RecyclerView.ViewHolder holder;
+        if (viewType == VT_DYNAMIC) holder = new DynHolder(v);
+        else if (viewType == VT_ZONE) holder = new ZoneHolder(v);
+        else holder = new CardHolder(v);
+        // 监听器随 ViewHolder 复用，点击时按当前位置取卡片，避免每次绑定都 new 一个监听器
+        v.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                int pos = holder.getBindingAdapterPosition();
+                if (pos == RecyclerView.NO_POSITION || pos >= data.size()) return;
+                // v2.7：手指 / 鼠标点到哪张，焦点就跟到哪张，遥控器可以接着从这儿走
+                view.requestFocusFromTouch();
+                if (click != null) click.onClick(data.get(pos));
+            }
+        });
+        return holder;
     }
 
     @Override
     public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
-        final CardItem item = data.get(position);
+        CardItem item = data.get(position);
         if (holder instanceof CardHolder) {
             ((CardHolder) holder).bind(item);
         } else if (holder instanceof DynHolder) {
@@ -111,14 +127,6 @@ public class CardAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         } else if (holder instanceof ZoneHolder) {
             ((ZoneHolder) holder).bind(item);
         }
-        holder.itemView.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                // v2.7：手指 / 鼠标点到哪张，焦点就跟到哪张，遥控器可以接着从这儿走
-                v.requestFocusFromTouch();
-                if (click != null) click.onClick(item);
-            }
-        });
     }
 
     @Override

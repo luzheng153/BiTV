@@ -4,14 +4,18 @@ import android.text.TextUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletionService;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicInteger;
 import com.dsfish.bilitv.api.BiliApi.*;
 import static com.dsfish.bilitv.api.BiliApi.REF_WWW;
 import static com.dsfish.bilitv.api.ApiUtils.shortUrl;
@@ -168,8 +172,39 @@ final class PlayUrlSupport {
         return cands;
     }
 
-    static final java.util.concurrent.ExecutorService PROBE_POOL =
-            java.util.concurrent.Executors.newFixedThreadPool(6);
+    private static final int PROBE_THREADS = 6;
+    private static final int PROBE_QUEUE_CAPACITY = 24;
+    private static final long PROBE_WAIT_MS = 6000L;
+
+    /**
+     * CDN 探测共享线程池：daemon 线程不阻止进程退出，有界队列避免并发起播/预取/测速时无限堆积；
+     * 队列满时由调用线程兜底执行，形成背压而不是直接拒绝探测任务。
+     */
+    private static final ExecutorService PROBE_POOL = createProbePool();
+
+    private static ExecutorService createProbePool() {
+        final AtomicInteger index = new AtomicInteger(1);
+        ThreadFactory factory = new ThreadFactory() {
+            @Override
+            public Thread newThread(Runnable r) {
+                Thread t = new Thread(r, "bili-cdn-probe-" + index.getAndIncrement());
+                t.setDaemon(true);
+                return t;
+            }
+        };
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(
+                PROBE_THREADS, PROBE_THREADS, 30L, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<Runnable>(PROBE_QUEUE_CAPACITY),
+                factory, new ThreadPoolExecutor.CallerRunsPolicy());
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
+    }
+
+    private static void cancelRemaining(List<Future<String>> futures) {
+        for (Future<String> future : futures) {
+            if (future != null && !future.isDone()) future.cancel(true);
+        }
+    }
 
     /** CDN 优选结果缓存（抽成纯 Java 工具类，便于单测）。 */
     private static final com.dsfish.bilitv.util.CdnPreferCache PREF_CACHE =
@@ -209,35 +244,39 @@ final class PlayUrlSupport {
             return cached;
         }
 
-        final java.util.concurrent.CountDownLatch latch =
-                new java.util.concurrent.CountDownLatch(urls.size());
-        final java.util.concurrent.atomic.AtomicReference<String> winner =
-                new java.util.concurrent.atomic.AtomicReference<>(null);
-
+        final CompletionService<String> completion = new ExecutorCompletionService<>(PROBE_POOL);
+        final List<Future<String>> futures = new ArrayList<>(urls.size());
         for (final String u : urls) {
-            PROBE_POOL.execute(new Runnable() {
+            futures.add(completion.submit(new Callable<String>() {
                 @Override
-                public void run() {
-                    try {
-                        boolean ok = Http.probe(u, REF_WWW);
-                        // 只记录失败，成功的不打（否则日志刷屏会被系统折叠）
-                        if (!ok) com.dsfish.bilitv.AppLog.w("BiliTV", "probe fail " + shortUrl(u));
-                        if (ok) winner.compareAndSet(null, u);
-                    } finally {
-                        latch.countDown();
-                    }
+                public String call() {
+                    if (Thread.currentThread().isInterrupted()) return null;
+                    boolean ok = Http.probe(u, REF_WWW);
+                    // 只记录失败，成功的不打（否则日志刷屏会被系统折叠）
+                    if (!ok) com.dsfish.bilitv.AppLog.w("BiliTV", "probe fail " + shortUrl(u));
+                    return ok ? u : null;
                 }
-            });
+            }));
         }
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PROBE_WAIT_MS);
         try {
-            latch.await(6, java.util.concurrent.TimeUnit.SECONDS);
+            for (int i = 0; i < futures.size(); i++) {
+                long remainNanos = deadline - System.nanoTime();
+                if (remainNanos <= 0) break;
+                Future<String> done = completion.poll(remainNanos, TimeUnit.NANOSECONDS);
+                if (done == null) break;
+                String w = done.get();
+                if (w != null) {
+                    cancelRemaining(futures);
+                    rememberPreferred(urls, w);
+                    return w;
+                }
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-        }
-        String w = winner.get();
-        if (w != null) {
-            rememberPreferred(urls, w);
-            return w;
+        } catch (ExecutionException ignored) {
+        } finally {
+            cancelRemaining(futures);
         }
         return urls.get(0);
     }

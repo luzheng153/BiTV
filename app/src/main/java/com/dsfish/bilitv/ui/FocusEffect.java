@@ -6,8 +6,16 @@ import android.view.View;
 /** 焦点缩放动画：遥控器选中卡片时放大并加边框 */
 public class FocusEffect implements View.OnFocusChangeListener {
 
+    /** 无状态监听器，全局复用一个实例，避免菜单/页面每次创建都分配新对象。 */
+    public static final FocusEffect INSTANCE = new FocusEffect();
+
+    private FocusEffect() {
+    }
+
     private static final float SCALE = 1.06f;
     private static final long DUR = 160L;
+    private static final android.view.animation.Interpolator INTERPOLATOR =
+            new android.view.animation.DecelerateInterpolator();
 
     @Override
     public void onFocusChange(View v, boolean hasFocus) {
@@ -17,7 +25,7 @@ public class FocusEffect implements View.OnFocusChangeListener {
                 .scaleX(target)
                 .scaleY(target)
                 .setDuration(DUR)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .setInterpolator(INTERPOLATOR)
                 .start();
         v.setSelected(hasFocus);
         // 放大后需抬高，避免被相邻卡片裁掉

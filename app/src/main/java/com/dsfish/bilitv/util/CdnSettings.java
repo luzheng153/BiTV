@@ -18,9 +18,9 @@ public class CdnSettings {
 
     public static final String K_CDN = "cdn_pref";
     /** 2.4 把 4 项扩成 11 项，旧下标要迁移一次，用这个键记住已经迁过 */
-    private static final String K_MIGRATED = "cdn_pref_v2";
+    static final String K_MIGRATED = "cdn_pref_v2";
     /** 4.0.1 起默认线路由阿里云改为 08h；旧版本把「没设置过」也落盘成 0，升级时迁移一次 */
-    private static final String K_DEFAULT_V401 = "cdn_pref_default_v401";
+    static final String K_DEFAULT_V401 = "cdn_pref_default_v401";
     /** 阿里云 0 / 08c 1 / 08h 2（默认）。 */
     public static final int DEFAULT_INDEX = 2;
 

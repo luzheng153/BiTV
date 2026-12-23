@@ -58,6 +58,8 @@ public class SpaceActivity extends AppCompatActivity {
     private Async.Job upInfoJob;
     private Async.Job liveStatusJob;
     private Async.Job listJob;
+    private boolean lastLoginState;
+    private static final String NEED_LOGIN = "投稿列表需要登录，按确定键登录";
 
     public static void start(Context c, long mid, String name) {
         if (mid <= 0) {
@@ -78,6 +80,7 @@ public class SpaceActivity extends AppCompatActivity {
 
         Sp.init(this);
         Http.ensureBuvid();
+        lastLoginState = Sp.isLogin();
 
         mid = getIntent().getLongExtra(EXTRA_MID, 0);
         upName = getIntent().getStringExtra(EXTRA_NAME);
@@ -100,7 +103,7 @@ public class SpaceActivity extends AppCompatActivity {
                 Anim.backOut(SpaceActivity.this);
             }
         });
-        btnBack.setOnFocusChangeListener(new FocusEffect());
+        btnBack.setOnFocusChangeListener(FocusEffect.INSTANCE);
 
         adapter = new CardAdapter(this, false, new CardAdapter.OnItemClick() {
             @Override
@@ -131,7 +134,7 @@ public class SpaceActivity extends AppCompatActivity {
             @Override
             public void onClick(View v) {
                 if (!Sp.isLogin()) {
-                    Toast.makeText(SpaceActivity.this, "投稿列表需要登录", Toast.LENGTH_SHORT).show();
+                    openLogin();
                     return;
                 }
                 loadMore();
@@ -202,7 +205,7 @@ public class SpaceActivity extends AppCompatActivity {
                 faceBox.setFocusable(true);
                 faceBox.setFocusableInTouchMode(false);
                 faceBox.setContentDescription("正在直播，按确定进入直播间");
-                faceBox.setOnFocusChangeListener(new FocusEffect());
+                faceBox.setOnFocusChangeListener(FocusEffect.INSTANCE);
                 faceBox.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -224,7 +227,7 @@ public class SpaceActivity extends AppCompatActivity {
         // 这里直接给明确提示，不再把原始 412 文案甩到空态页上
         if (!Sp.isLogin()) {
             firstLoad = false;
-            if (adapter.getItemCount() == 0) showEmpty("投稿列表需要登录");
+            if (adapter.getItemCount() == 0) showEmpty(NEED_LOGIN);
             return;
         }
         loading = true;
@@ -269,6 +272,35 @@ public class SpaceActivity extends AppCompatActivity {
                 }
             }
         });
+    }
+
+    private void openLogin() {
+        startActivity(new Intent(SpaceActivity.this, LoginActivity.class));
+        Anim.open(SpaceActivity.this, Anim.PAGE_IN);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        boolean loginNow = Sp.isLogin();
+        if (loginNow == lastLoginState) return;
+        lastLoginState = loginNow;
+        if (listJob != null) {
+            listJob.cancel();
+            listJob = null;
+        }
+        loading = false;
+        pageNo = 1;
+        hasMore = true;
+        adapter.clear();
+        if (loginNow) {
+            firstLoad = true;
+            hideEmpty();
+            loadMore();
+        } else {
+            firstLoad = false;
+            showEmpty(NEED_LOGIN);
+        }
     }
 
     private void showEmpty(String text) {

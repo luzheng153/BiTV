@@ -6,8 +6,6 @@
 
 - 下载安装包：[Releases](https://github.com/luzheng153/BiTV-AndroidTV/releases)
 - 本项目仅调用 B 站公开 Web / App 接口，仅供学习交流与个人使用。
-- 
-<img width="1920" height="1080" alt="c8fc2809-10d8-4abd-b26f-7bb6be6157bd" src="https://github.com/user-attachments/assets/f6ce023a-d5bd-4fc9-9f53-b6e929fcd406" />
 
 ---
 

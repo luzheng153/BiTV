@@ -2,7 +2,7 @@
 
 小米盒子4（Android 6.0.1 / Amlogic S905L）专用的 B 站第三方客户端，为**遥控器**设计，纯 Java 实现、无广告、无原生库。
 
-**当前版本：v4.0.8**（`versionCode 48`，`minSdk 23` / `targetSdk 28`）
+**当前版本：v4.0.9**（`versionCode 49`，`minSdk 23` / `targetSdk 28`）
 
 - 下载安装包：[Releases](https://github.com/luzheng153/BiTV-AndroidTV/releases)
 - 本项目仅调用 B 站公开 Web / App 接口，仅供学习交流与个人使用。
@@ -23,7 +23,7 @@
 - **历史**：登录后拉取云端历史，支持继续翻页；点开历史视频自动续播到上次进度。
 - **收藏**：登录后浏览收藏夹与夹内视频，失效视频标注「已失效」；可在设置中隐藏收藏 Tab。
 - **番剧 / 影视**：独立 Tab 与详情页，支持多话 / 多集选择、会员内容取流；1080P 高码率走 DASH。
-- **UP 主空间**：支持查看投稿列表并持续翻页；修正投稿总数读取层级，风控时自动回退到关键词投稿接口。
+- **UP 主空间**：支持查看投稿列表并持续翻页；修正投稿总数读取层级，风控时自动回退到关键词投稿接口；头部提供关注 / 取关按钮，点击后立即切换并按真实关注状态初始化；顶部统一横向菜单包含「全部视频投稿」及该 UP 主全部合集、系列，可左右切换并加载对应视频；头部 UI 紧凑排版，首屏可完整显示两行视频卡片。
 
 ### 播放
 
@@ -83,7 +83,7 @@
 2. 用 U 盘拷到盒子安装，或通过 ADB 安装：
 
 ```bash
-adb install -r BiTV-v4.0.8.apk
+adb install -r BiTV-v4.0.9.apk
 ```
 
 覆盖安装（`-r`）会保留登录态、设置、历史记录与收藏；包名固定为 `com.dsfish.bilitv`。
@@ -100,9 +100,9 @@ adb install -r BiTV-v4.0.8.apk
 gradle --no-daemon --max-workers=2 testDebugUnitTest assembleRelease
 ```
 
-- 单元测试：21 个测试类、97 个 `@Test` 用例。
+- 单元测试：23 个测试类、110 个 `@Test` 用例。
 - Release APK 输出：`app/build/outputs/apk/release/app-release.apk`。
-- Release 已开启 R8 混淆与资源压缩，APK 约 2.8 MB；构建后自动导出 `mapping/BiTV-v4.0.8-mapping.txt` 用于还原崩溃堆栈。
+- Release 已开启 R8 混淆与资源压缩，APK 约 2.8 MB；构建后自动导出 `mapping/BiTV-v4.0.9-mapping.txt` 用于还原崩溃堆栈。
 - 未配置签名文件时自动退回 debug 签名；默认解码 AVC，可用 `-Pcodec=hevc` 构建默认 HEVC 版本。
 
 ---
@@ -121,7 +121,7 @@ app/src/main/java/com/dsfish/bilitv/
 └── BiliApplication.java / AppLog.java
 
 app/src/main/res/     # 布局、样式、矢量图标与位图资源
-app/src/test/         # 21 个纯 JVM 测试类（97 个用例）
+app/src/test/         # 23 个纯 JVM 测试类（110 个用例）
 app/build.gradle      # 版本号与依赖
 ```
 
@@ -143,6 +143,14 @@ app/build.gradle      # 版本号与依赖
 ---
 
 ## 七、版本历史
+
+### v4.0.9（versionCode 49）
+
+- UP 主空间新增关注 / 取关按钮：按当前账号真实关注状态初始化，点击后立即切换并在后台提交，失败自动回滚并提示；名片接口返回前隐藏按钮，登录态变化时重新拉取状态。
+- 取消「合集和系列」独立入口，UP 主空间顶部改为统一横向同级菜单：「全部视频投稿」+ 该 UP 主全部合集、系列；支持左右键切换、自动滚动，选中后加载对应视频，合集 / 系列接口游客可访问。
+- 压缩 UP 主空间头部与菜单 UI，小米盒子首屏可完整显示两行视频卡片。
+- 修复横向菜单最右侧项目聚焦时被屏幕边缘裁切的问题。
+- 单元测试总数 23 个测试类 / 110 个用例。
 
 ### v4.0.8（versionCode 48）
 

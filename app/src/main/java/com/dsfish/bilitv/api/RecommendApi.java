@@ -2,6 +2,7 @@ package com.dsfish.bilitv.api;
 
 import android.text.TextUtils;
 import com.dsfish.bilitv.model.CardItem;
+import com.dsfish.bilitv.util.RecommendFeedback;
 import com.dsfish.bilitv.util.RecommendRules;
 import com.dsfish.bilitv.util.Sp;
 import org.json.JSONArray;
@@ -49,6 +50,7 @@ final class RecommendApi {
     static final int BV_BASE = 58;
     static final char[] BV_TABLE =
             "FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf".toCharArray();
+    private static final String BV_TABLE_STR = new String(BV_TABLE);
 
     public static String av2bv(long aid) {
         char[] b = {'B', 'V', '1', '0', '0', '0', '0', '0', '0', '0', '0', '0'};
@@ -61,6 +63,23 @@ final class RecommendApi {
         char t = b[3]; b[3] = b[9]; b[9] = t;
         t = b[4]; b[4] = b[7]; b[7] = t;
         return new String(b);
+    }
+
+    /** BV → av（反馈接口只收 aid；转化失败返回 0） */
+    public static long bv2av(String bvid) {
+        if (bvid == null) return 0;
+        String s = bvid.trim();
+        if (s.length() != 12 || !s.startsWith("BV1")) return 0;
+        char[] b = s.toCharArray();
+        char t = b[3]; b[3] = b[9]; b[9] = t;
+        t = b[4]; b[4] = b[7]; b[7] = t;
+        long tmp = 0;
+        for (int i = 3; i < 12; i++) {
+            int idx = BV_TABLE_STR.indexOf(b[i]);
+            if (idx < 0) return 0;
+            tmp = tmp * BV_BASE + idx;
+        }
+        return (tmp & BV_MASK) ^ BV_XOR;
     }
 
     /** App 端首页推荐：https://app.bilibili.com/x/v2/feed/index
@@ -153,14 +172,18 @@ final class RecommendApi {
             if (TextUtils.isEmpty(gotoName)) gotoName = it.optString("goto");
             if (!"av".equals(gotoName) || it.optJSONObject("ad_info") != null) continue;
             JSONObject pa = it.optJSONObject("player_args");
-            long aid = pa != null ? pa.optLong("aid") : it.optLong("param");
+            long aid = firstPositive(pa != null ? pa.optLong("aid") : 0, it.optLong("param"));
             String bvid = it.optString("bvid");
             if (TextUtils.isEmpty(bvid) && aid > 0) bvid = av2bv(aid);
             if (TextUtils.isEmpty(bvid)) continue;
+            if (aid <= 0) aid = bv2av(bvid);
 
             CardItem c = new CardItem();
             c.type = CardItem.TYPE_VIDEO;
             c.bvid = bvid;
+            c.aid = aid;
+            c.recTrackId = it.optString("track_id");
+            c.recGoto = "av";
             c.title = it.optString("title");
             c.cover = fixPic(it.optString("cover"));
             JSONObject args = it.optJSONObject("args");
@@ -235,6 +258,10 @@ final class RecommendApi {
                     CardItem c = new CardItem();
                     c.type = CardItem.TYPE_VIDEO;
                     c.bvid = bvid;
+                    c.aid = firstPositive(it.optLong("id"), it.optLong("aid"), bv2av(bvid));
+                    c.recTrackId = it.optString("track_id");
+                    String recGoto = it.optString("goto");
+                    c.recGoto = TextUtils.isEmpty(recGoto) ? "av" : recGoto;
                     c.title = it.optString("title");
                     c.cover = fixPic(it.optString("pic"));
                     JSONObject owner = it.optJSONObject("owner");
@@ -257,6 +284,50 @@ final class RecommendApi {
         page.hasMore = page.items.size() >= 6;
         page.nextPage = freshIdx + Math.max(1, used);
         return page;
+    }
+
+    /**
+     * 推荐卡片「点不感兴趣」：B 站首页同款 Web 反馈接口（WBI 只签空查询，表单不参与签名）。
+     * 参数与官方首页一致：reason_id=1 表示对当前内容不感兴趣，track_id/mid 原样取自推荐条目。
+     */
+    public static void dislikeRecommend(long aid, long mid, String trackId,
+                                        String gotoName) throws Exception {
+        String csrf = loginCsrf();
+        Map<String, String> form = RecommendFeedback.dislikeForm(aid, mid, trackId, gotoName, csrf);
+        String url = signedUrl(API + RecommendFeedback.DISLIKE_PATH,
+                new HashMap<String, String>());
+        JSONObject o = new JSONObject(Http.postForm(url, REF_WWW, form));
+        int code = o.optInt("code");
+        if (code != 0) {
+            throw new Exception(RecommendFeedback.errorMessage(
+                    code, o.optString("message"), "不感兴趣提交失败"));
+        }
+    }
+
+    /**
+     * 拉黑 UP 主：与原网页/空间页同款 /x/relation/modify（act=5, re_src=11，带 CSRF 与空间页 Referer）。
+     * 只调用服务端拉黑，不做本机黑名单；成功后由界面移除当前列表里该作者的推荐卡片。
+     */
+    public static void blockUp(long mid) throws Exception {
+        if (mid <= 0) throw new Exception("缺少 UP 主信息");
+        String csrf = loginCsrf();
+        String url = API + RecommendFeedback.RELATION_MODIFY_PATH
+                + "?" + RecommendFeedback.blockUpQuery();
+        Map<String, String> form = RecommendFeedback.blockUpForm(mid, csrf, Http.UA_PC);
+        JSONObject o = new JSONObject(Http.postForm(
+                url, RecommendFeedback.blockUpReferer(mid), form));
+        int code = o.optInt("code");
+        if (code != 0) {
+            throw new Exception(RecommendFeedback.errorMessage(
+                    code, o.optString("message"), "拉黑 UP 主失败"));
+        }
+    }
+
+    private static String loginCsrf() throws Exception {
+        if (!Sp.isLogin()) throw new Exception("请先登录");
+        String csrf = cookieValue("bili_jct");
+        if (TextUtils.isEmpty(csrf)) throw new Exception("登录已失效，请重新登录");
+        return csrf;
     }
 
 

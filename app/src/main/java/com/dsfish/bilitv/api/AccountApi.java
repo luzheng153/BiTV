@@ -2,6 +2,7 @@ package com.dsfish.bilitv.api;
 
 import android.text.TextUtils;
 import com.dsfish.bilitv.model.CardItem;
+import com.dsfish.bilitv.util.RecommendFeedback;
 import com.dsfish.bilitv.util.Sp;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -25,8 +26,13 @@ final class AccountApi {
         Up up = new Up();
         up.mid = mid;
         if (data == null) return up;
+        // 名片接口会在 data.following 返回「当前登录账号是否已关注该 UP 主」；
+        // 未登录时为 false，正好对应页面上的未关注按钮。
+        up.following = data.optBoolean("following", false)
+                || data.optInt("following", 0) == 1;
         JSONObject card = data.optJSONObject("card");
         if (card != null) {
+            up.mid = card.optLong("mid", mid);
             up.name = card.optString("name");
             up.face = fixPic(card.optString("face"));
             up.sign = card.optString("sign");
@@ -34,6 +40,28 @@ final class AccountApi {
             up.archiveCount = card.optLong("archive_count");
         }
         return up;
+    }
+
+    /**
+     * 关注 / 取关 UP 主：与 PiliPlus 及空间页同款 /x/relation/modify。
+     * 关注 act=1、取关 act=2，均带 re_src=11、CSRF 和空间页 Referer。
+     */
+    public static void modifyFollow(long mid, boolean follow) throws Exception {
+        if (mid <= 0) throw new Exception("缺少 UP 主信息");
+        if (!Sp.isLogin()) throw new Exception("请先登录");
+        String csrf = cookieValue("bili_jct");
+        if (TextUtils.isEmpty(csrf)) throw new Exception("登录已失效，请重新登录");
+
+        String url = API + RecommendFeedback.RELATION_MODIFY_PATH
+                + "?" + RecommendFeedback.relationQuery();
+        Map<String, String> form = RecommendFeedback.followForm(mid, follow, csrf, Http.UA_PC);
+        JSONObject o = new JSONObject(Http.postForm(
+                url, RecommendFeedback.relationReferer(mid), form));
+        int code = o.optInt("code");
+        if (code != 0) {
+            throw new Exception(RecommendFeedback.errorMessage(
+                    code, o.optString("message"), follow ? "关注失败" : "取消关注失败"));
+        }
     }
 
     /**

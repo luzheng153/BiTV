@@ -19,7 +19,12 @@ public class FocusEffect implements View.OnFocusChangeListener {
 
     @Override
     public void onFocusChange(View v, boolean hasFocus) {
+        scale(v, hasFocus);
+        v.setSelected(hasFocus);
+    }
 
+    /** 只做放大与抬高，不改 selected；用于 selected 另作「当前菜单项」含义的控件。 */
+    public static void scale(View v, boolean hasFocus) {
         float target = hasFocus ? SCALE : 1.0f;
         v.animate()
                 .scaleX(target)
@@ -27,7 +32,6 @@ public class FocusEffect implements View.OnFocusChangeListener {
                 .setDuration(DUR)
                 .setInterpolator(INTERPOLATOR)
                 .start();
-        v.setSelected(hasFocus);
         // 放大后需抬高，避免被相邻卡片裁掉
         v.setElevation(hasFocus ? 12f : 0f);
     }

@@ -16,7 +16,7 @@ public class BiliApplication extends Application {
 
     private static final String GLIDE_DISK_DIR = "image_manager_disk_cache";
     private static final long MEMORY_CACHE_BYTES = 20L * 1024 * 1024;
-    private static final long BITMAP_POOL_BYTES = 16L * 1024 * 1024;
+    private static final long BITMAP_POOL_BYTES = 32L * 1024 * 1024;
     private static final long DISK_CACHE_BYTES = 80L * 1024 * 1024;
 
     @Override

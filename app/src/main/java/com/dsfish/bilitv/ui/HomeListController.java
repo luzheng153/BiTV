@@ -150,6 +150,44 @@ final class HomeListController {
         return recycler.getChildAdapterPosition(item);
     }
 
+    /**
+     * 删除卡片后的焦点接力：优先落到原位置（下一张补上来），越界落最后一张。
+     * 目标可见时直接聚焦，不滚动；不可见才滚到目标再聚焦，避免整页跳回顶部。
+     */
+    void focusAfterRemoval(final int preferredPos) {
+        if (recycler == null || adapter == null) return;
+        recycler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (adapter.getItemCount() == 0) {
+                    recycler.requestFocus();
+                    return;
+                }
+                final int target = Math.max(0, Math.min(preferredPos, adapter.getItemCount() - 1));
+                RecyclerView.LayoutManager lm = recycler.getLayoutManager();
+                if (lm instanceof LinearLayoutManager) {
+                    View v = lm.findViewByPosition(target);
+                    if (v != null) {
+                        v.requestFocus();
+                        return;
+                    }
+                    ((LinearLayoutManager) lm).scrollToPosition(target);
+                }
+                recycler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (adapter.getItemCount() == 0) return;
+                        RecyclerView.LayoutManager lm2 = recycler.getLayoutManager();
+                        if (!(lm2 instanceof LinearLayoutManager)) return;
+                        int t = Math.max(0, Math.min(target, adapter.getItemCount() - 1));
+                        View v2 = lm2.findViewByPosition(t);
+                        if (v2 != null) v2.requestFocus();
+                    }
+                });
+            }
+        });
+    }
+
     /** 列表整份刷新后把焦点放回原来的位置（越界则夹到最后一格），等布局完成再聚焦。 */
     void focusItemAt(final int pos) {
         if (recycler == null || adapter == null || pos < 0) return;

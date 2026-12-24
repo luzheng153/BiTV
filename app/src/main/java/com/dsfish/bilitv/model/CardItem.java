@@ -16,6 +16,11 @@ public class CardItem {
 
     /** 视频 */
     public String bvid;
+    /** 推荐条目的原始 aid（不感兴趣反馈要用；普通列表可为 0） */
+    public long aid;
+    /** 推荐条目的 track_id / goto：原样上报，缺失时为空字符串 */
+    public String recTrackId;
+    public String recGoto;
     public long cid;
     /** UP 主 id（用于进入个人空间） */
     public long mid;

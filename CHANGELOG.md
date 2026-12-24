@@ -7,6 +7,9 @@
 
 | 版本 | versionCode | 日期 | 一句话 |
 |---|---|---|---|
+| v4.0.9 | 49 | 2026-12-24 | UP 主空间新增关注/取关按钮（按账号真实关注状态初始化，点击后立即切换，失败自动回滚并提示）；取消「合集和系列」独立入口，改为顶部横向同级菜单「全部视频投稿 + 该 UP 主全部合集/系列」，并压缩头部与菜单高度让首屏完整显示两行视频卡片；23 个测试类 / 110 个单元测试 |
+| v4.0.8 | 48 | 2026-12-24 | 推荐卡片长按确定键弹出「不感兴趣 / 拉黑UP主ID」，照 PiliPlus / B 站首页反馈与拉黑接口提交，成功后移除卡片并接续焦点；23 个测试类 / 107 个单元测试 |
+| v4.0.7 | 47 | 2026-12-23 | Glide Bitmap 池由 16 MB 调整为 32 MB，保持内存缓存 20 MB、磁盘缓存 80 MB 不变；21 个测试类 / 97 个单元测试 |
 | v4.0.6 | 46 | 2026-12-23 | 修复小米盒子休眠唤醒后首页刷新不出来：监听息屏唤醒与网络恢复，清理 OkHttp DNS / 连接池 / 预取缓存并后台刷新当前列表，保留已有卡片和焦点；21 个测试类 / 97 个单元测试 |
 | v4.0.5 | 45 | 2026-12-23 | CDN 探测池改为 daemon 有界池，pickUrlFast 首成功即返回并取消剩余探测；PlayerPlaybackEngine 拆出 VodPlaybackSession / LivePlaybackSession；21 个测试类 / 97 个单元测试 |
 | v4.0.4 | 44 | 2026-12-23 | UP 主空间未登录登录闭环；FocusEffect 全局单例；PlayerPlaybackEngine 拆出清晰度/取流/起播三类；HomeFeedLoader 拆出分页结果应用器；21 个测试类 / 97 个单元测试 |
@@ -47,6 +50,19 @@
 | v1.4 | 5 | 2026-12-13 | 搜索页瘦身 + 历史搜索 |
 | v1.3 | 4 | 2026-12-13 | 播放列表净化 + UP 主直播角标 |
 | v1.2 | 3 | 2026-12-13 | 首个带版本号的版本，设置改分级菜单 |
+
+---
+
+## v4.0.8 — 2026-12-24
+
+> 推荐页负反馈版本，`versionCode 48`，`versionName 4.0.8`；包名不变，可直接覆盖安装。
+
+- 推荐 Tab 的视频卡片上长按确定键（OK / Enter；遥控器长按不连发时按按住时长兜底），弹出「不感兴趣 / 拉黑UP主ID」两个选项；焦点不在推荐视频卡片、或当前不在推荐 Tab 时不拦截普通点击。
+- 不感兴趣：照 B 站首页同款 Web 接口 `POST /x/web-interface/feedback/dislike`，WBI 只签空查询，表单提交 `reason_id=1`，`id / mid / track_id / goto` 均取自同一条推荐响应（不通过 view 接口拼造上下文），带登录 Cookie 与 `csrf`。
+- 拉黑UP主：照 PiliPlus `relationMod`，调用 `POST /x/relation/modify`（`fid=mid`, `act=5`, `re_src=11`），带 `csrf`、空间页 Referer 和 `statistics / x-bili-device-req-json` 查询参数。
+- 操作成功后移除当前推荐列表里的对应卡片（拉黑会移除同一 UP 主的所有卡片），同步内存缓存，并把焦点交给原位置补上来的卡片；接口失败保留卡片并提示原因，未登录提示先登录。
+- 新增 `RecommendFeedback` 纯逻辑参数构造和 `RecommendCardMenuController`、`MainInputRouter` 长按手势、`CardAdapter.removeAt`、`HomeListController.focusAfterRemoval`；新增 `RecommendFeedbackTest`、`RecommendApiIdTest`，共 23 个测试类 / 107 个单元测试。
+- 安装包命名为 `BiTV-v4.0.8.apk`，mapping 同步为 `BiTV-v4.0.8-mapping.txt`。
 
 ---
 

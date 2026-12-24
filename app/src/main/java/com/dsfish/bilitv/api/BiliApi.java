@@ -50,6 +50,8 @@ public class BiliApi {
         public String sign = "";
         public long fans;
         public long archiveCount;
+        /** 当前登录账号是否已关注该 UP 主（未登录恒为 false） */
+        public boolean following;
     }
 
     /** UP 主直播状态 */
@@ -57,6 +59,37 @@ public class BiliApi {
         public long roomId;
         public boolean living;
         public String title = "";
+    }
+
+    /** UP 主的合集（season）或系列（series） */
+    public static class UpCollection {
+        /** true = 合集，false = 系列 */
+        public boolean season;
+        public long id;
+        public String name = "";
+        public String cover = "";
+        public long total;
+
+        public String key() {
+            return (season ? "season:" : "series:") + id;
+        }
+
+        /** 菜单文案：合集 · 名字（数量） / 系列 · 名字（数量） */
+        public String menuLabel() {
+            String n = name == null ? "" : name.trim();
+            String[] prefixes = season
+                    ? new String[]{"合集·", "合集：", "合集:"}
+                    : new String[]{"系列·", "系列：", "系列:"};
+            for (String p : prefixes) {
+                if (n.startsWith(p)) {
+                    n = n.substring(p.length()).trim();
+                    break;
+                }
+            }
+            if (n.isEmpty()) n = season ? "未命名合集" : "未命名系列";
+            String label = (season ? "合集 · " : "系列 · ") + n;
+            return total > 0 ? label + "（" + total + "）" : label;
+        }
     }
 
     /** 直播流结果 */
@@ -264,6 +297,19 @@ public class BiliApi {
         return RecommendApi.av2bv(aid);
     }
 
+    public static long bv2av(String bvid) {
+        return RecommendApi.bv2av(bvid);
+    }
+
+    public static void recommendDislike(long aid, long mid, String trackId,
+                                        String gotoName) throws Exception {
+        RecommendApi.dislikeRecommend(aid, mid, trackId, gotoName);
+    }
+
+    public static void blockUp(long mid) throws Exception {
+        RecommendApi.blockUp(mid);
+    }
+
     public static Page dynamic(String offset) throws Exception {
         return RecommendApi.dynamic(offset);
     }
@@ -461,8 +507,24 @@ public class BiliApi {
         return AccountApi.upLiveStatus(mid);
     }
 
+    /** 关注 / 取关 UP 主（需登录） */
+    public static void modifyFollow(long mid, boolean follow) throws Exception {
+        AccountApi.modifyFollow(mid, follow);
+    }
+
     public static Page upVideos(long mid, int pageNo) throws Exception {
         return AccountApi.upVideos(mid, pageNo);
+    }
+
+    /** UP 主的全部合集与系列（一次拉完，按合集在前、系列在后） */
+    public static List<UpCollection> upCollections(long mid) throws Exception {
+        return SpaceCollectionApi.upCollections(mid);
+    }
+
+    /** 某个合集或系列下的视频分页 */
+    public static Page upCollectionVideos(long mid, UpCollection collection,
+                                          int pageNo) throws Exception {
+        return SpaceCollectionApi.upCollectionVideos(mid, collection, pageNo);
     }
 
     public static long videoMid(String bvid) throws Exception {

@@ -189,6 +189,11 @@ final class HomeFocusNavigator {
         return list.inContentArea(v);
     }
 
+    /** 推荐卡片被移除后把焦点交给原位置补上来的卡片。 */
+    void focusAfterRemoval(int preferredPos) {
+        list.focusAfterRemoval(preferredPos);
+    }
+
     /** 焦点是否在当前 Tab 的二级菜单行里（直播 / 排行榜 / 热门 / 搜索） */
     boolean inAnyMenuRow(View v) {
         if (v == null) return false;

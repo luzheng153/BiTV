@@ -72,6 +72,7 @@ public class MainActivity extends AppCompatActivity implements HomeControllerPro
     private MainTabController tabController;
     private MainSearchEntry searchEntry;
     private MainInputRouter inputRouter;
+    private RecommendCardMenuController recommendCardMenu;
     /** 推荐页返回后再创建其余 Tab / 设置控制器，避免抢首屏请求；只做一次 */
     private boolean secondaryControllersWarmed = false;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -167,8 +168,30 @@ public class MainActivity extends AppCompatActivity implements HomeControllerPro
         tabController = new MainTabController(this, new TabHost(), recycler, adapter, emptyView,
                 tabs, this, feed, focusNav);
         searchEntry = new MainSearchEntry(this, this, tabController);
+        recommendCardMenu = new RecommendCardMenuController(this,
+                new RecommendCardMenuController.Host() {
+                    @Override
+                    public boolean isUiAlive() {
+                        return MainActivity.this.isUiAlive();
+                    }
+
+                    @Override
+                    public int getCurrentTab() {
+                        return tabController.currentTab();
+                    }
+                }, adapter, feed, focusNav);
         inputRouter = new MainInputRouter(this, recycler, emptyView, tabController,
-                focusNav, this);
+                focusNav, this, new MainInputRouter.CardMenuHost() {
+                    @Override
+                    public boolean isCardMenuShowing() {
+                        return recommendCardMenu.isShowing();
+                    }
+
+                    @Override
+                    public boolean showRecommendCardMenu(CardItem item) {
+                        return recommendCardMenu.show(item);
+                    }
+                });
 
         tabController.switchTab(TAB_RCMD, false);
         // 本地头像先显示；联网刷新昵称延后到推荐页返回后，避免启动时和推荐请求抢线程池
@@ -588,6 +611,7 @@ public class MainActivity extends AppCompatActivity implements HomeControllerPro
         if (rank != null) rank.destroy();
         if (live != null) live.destroy();
         if (userHeader != null) userHeader.destroy();
+        if (recommendCardMenu != null) recommendCardMenu.destroy();
         if (settings != null) settings.destroy();
         super.onDestroy();
     }

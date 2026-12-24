@@ -76,6 +76,14 @@ public class CardAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         notifyItemRangeInserted(start, items.size());
     }
 
+    /** 按位置移除一条（推荐负反馈成功后使用），越界时忽略。 */
+    public CardItem removeAt(int position) {
+        if (position < 0 || position >= data.size()) return null;
+        CardItem removed = data.remove(position);
+        notifyItemRemoved(position);
+        return removed;
+    }
+
     @Override
     public int getItemViewType(int position) {
         CardItem it = data.get(position);

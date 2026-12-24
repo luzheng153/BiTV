@@ -1,16 +1,27 @@
 package com.dsfish.bilitv.ui;
 
+import android.text.TextUtils;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.dsfish.bilitv.model.CardItem;
+
 /** 首页输入分发：遥控器按键、触摸点击跟焦与鼠标滚轮。 */
 final class MainInputRouter {
+
+    /** 推荐卡片长按菜单入口（由 Activity 接到 RecommendCardMenuController）。 */
+    interface CardMenuHost {
+        boolean isCardMenuShowing();
+
+        boolean showRecommendCardMenu(CardItem item);
+    }
 
     private final AppCompatActivity activity;
     private final RecyclerView recycler;
@@ -18,24 +29,115 @@ final class MainInputRouter {
     private final MainTabController tabs;
     private final HomeFocusNavigator focusNav;
     private final HomeControllerProvider controllers;
+    private final CardMenuHost cardMenuHost;
 
     /** v2.7：手指按下点（用来区分「点一下」和「拖动滚动」） */
     private float touchDownX, touchDownY;
 
+    /** 长按确定键手势状态：首次按下交给卡片正常点击，重复/超时后才弹菜单。 */
+    private int confirmKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+    private boolean confirmLongPressHandled;
+    private View confirmPressedCard;
+
     MainInputRouter(AppCompatActivity activity, RecyclerView recycler, TextView emptyView,
                     MainTabController tabs, HomeFocusNavigator focusNav,
-                    HomeControllerProvider controllers) {
+                    HomeControllerProvider controllers, CardMenuHost cardMenuHost) {
         this.activity = activity;
         this.recycler = recycler;
         this.emptyView = emptyView;
         this.tabs = tabs;
         this.focusNav = focusNav;
         this.controllers = controllers;
+        this.cardMenuHost = cardMenuHost;
     }
 
-    /** 焦点导航优先处理方向键链；返回 true 表示已消费。 */
+    /** 焦点导航优先处理方向键链；推荐卡片长按确定键也在这里拦。返回 true 表示已消费。 */
     boolean dispatchKeyEvent(KeyEvent event) {
-        return focusNav.handleKeyEvent(event);
+        if (focusNav.handleKeyEvent(event)) return true;
+        return handleRecommendLongPress(event);
+    }
+
+    private static boolean isConfirmKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                || keyCode == KeyEvent.KEYCODE_ENTER
+                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+                || keyCode == KeyEvent.KEYCODE_BUTTON_A;
+    }
+
+    private boolean isLongPressElapsed(KeyEvent event) {
+        return event.getEventTime() - event.getDownTime()
+                >= ViewConfiguration.getLongPressTimeout();
+    }
+
+    private boolean handleRecommendLongPress(KeyEvent event) {
+        if (cardMenuHost == null) return false;
+        final int keyCode = event.getKeyCode();
+        if (!isConfirmKey(keyCode)) return false;
+
+        final int action = event.getAction();
+        if (action == KeyEvent.ACTION_DOWN) {
+            if (event.getRepeatCount() == 0) {
+                confirmKeyCode = keyCode;
+                confirmLongPressHandled = false;
+                confirmPressedCard = null;
+                return false;   // 首次按下仍交给卡片，短按的点击行为不变
+            }
+            if (keyCode != confirmKeyCode) return false;
+            if (confirmLongPressHandled) return true;
+            // 收到连发说明已经按住一段时间；部分合成/厂商事件的时长会差几毫秒，不重复卡阈值
+            if (triggerRecommendCardMenu()) {
+                confirmLongPressHandled = true;
+                return true;
+            }
+            // 当前焦点不在推荐视频卡片上：不拦截，维持原来的按键行为
+            resetConfirmGesture();
+            return false;
+        }
+
+        if (action == KeyEvent.ACTION_UP) {
+            if (keyCode != confirmKeyCode) return false;
+            boolean consumed = confirmLongPressHandled;
+            // 有些遥控器长按不连发，只在抬起时给一次事件：按按住时长兜底
+            if (!consumed && isLongPressElapsed(event) && triggerRecommendCardMenu()) {
+                consumed = true;
+            }
+            resetConfirmGesture();
+            return consumed;
+        }
+
+        return false;
+    }
+
+    /** 只有焦点在推荐 Tab 的普通视频卡片上才弹菜单。 */
+    private boolean triggerRecommendCardMenu() {
+        if (tabs.currentTab() != MainActivity.TAB_RCMD) return false;
+        if (recycler == null) return false;
+        RecyclerView.Adapter<?> raw = recycler.getAdapter();
+        if (!(raw instanceof CardAdapter)) return false;
+        CardAdapter adapter = (CardAdapter) raw;
+        View focused = activity.getCurrentFocus();
+        if (focused == null) return false;
+        View card = recycler.findContainingItemView(focused);
+        if (card == null || !card.hasFocus()) return false;
+        int pos = recycler.getChildAdapterPosition(card);
+        if (pos == RecyclerView.NO_POSITION || pos >= adapter.getItemCount()) return false;
+        CardItem item = adapter.getData().get(pos);
+        if (item == null || item.type != CardItem.TYPE_VIDEO
+                || item.isPgc() || TextUtils.isEmpty(item.bvid)) return false;
+        if (cardMenuHost.isCardMenuShowing()) return true;
+
+        card.setPressed(false);
+        confirmPressedCard = card;
+        return cardMenuHost.showRecommendCardMenu(item);
+    }
+
+    private void resetConfirmGesture() {
+        if (confirmPressedCard != null) {
+            confirmPressedCard.setPressed(false);
+            confirmPressedCard = null;
+        }
+        confirmKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+        confirmLongPressHandled = false;
     }
 
     /** 在 Activity 完成 super.dispatchTouchEvent 之后调用：处理点击跟焦与按下取消滚动接力。 */

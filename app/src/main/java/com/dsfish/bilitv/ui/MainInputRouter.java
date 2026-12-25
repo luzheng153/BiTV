@@ -199,10 +199,10 @@ final class MainInputRouter {
                 return true;
             }
             case KeyEvent.KEYCODE_DPAD_UP: {
-                // 列表第一行按上 → 焦点回 Tab 栏。
-                // v2.8：只看「当前第一可见行」，并且只有页面没有菜单行时才回 Tab；
-                // 有菜单行（直播/排行榜/热门/搜索）的页面已经在上面的 dispatchKeyEvent 里逐级回退过了。
                 View focused = activity.getCurrentFocus();
+                // 不在网格第 0 行：先逐行往上挪，别跳过上面几行直接回菜单 / 顶栏
+                if (focused != null && focusNav.stepUpInList(focused)) return true;
+                // 网格第 0 行按上 → 焦点回 Tab 栏（有菜单行的页面由上面的 dispatchKeyEvent 逐级回退）
                 if (!focusNav.pageHasMenuRows() && focusNav.isFirstGridRow(focused) && focusNav.inGrid(focused)) {
                     TextView ct = tabs.tabView(tabs.currentTab());
                     if (ct != null) {

@@ -2,6 +2,9 @@ package com.dsfish.bilitv.player;
 
 import com.google.android.exoplayer2.ExoPlayer;
 
+import java.util.HashSet;
+import java.util.Set;
+
 /**
  * 一次播放会话的可变状态：媒体身份、当前播放器与生命周期标志。
  *
@@ -36,6 +39,10 @@ final class PlayerSession {
 
     /** 当前视频总时长（毫秒），进度条用 */
     long totalDurationMs = 0;
+    /** 上一次播放的 bvid：充电专属自动跳过相关推荐时排除它，避免立刻跳回刚看完的那条 */
+    String prevBvid = "";
+    /** 本次会话里已判定为充电专属的 bvid，避免反复尝试同一条（用户手动选播时清空） */
+    final Set<String> upowerSkippedBvids = new HashSet<>();
     /** 当前视频的 aid（番剧为 0，走 epid 上报）；直播不报 */
     long historyAid = 0;
     /** onStop 释放解码器后要续播的位置（-1 = 不需要续播） */

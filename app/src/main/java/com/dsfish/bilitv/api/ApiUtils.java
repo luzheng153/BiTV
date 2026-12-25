@@ -3,6 +3,8 @@ package com.dsfish.bilitv.api;
 import android.text.TextUtils;
 import org.json.JSONObject;
 
+import java.util.Locale;
+
 final class ApiUtils {
     static String shortUrl(String u) {
         if (u == null) return "";
@@ -33,8 +35,8 @@ final class ApiUtils {
     }
 
     public static String formatCount(long n) {
-        if (n >= 100_000_000L) return String.format("%.1f亿", n / 100_000_000.0);
-        if (n >= 10_000L) return String.format("%.1f万", n / 10_000.0);
+        if (n >= 100_000_000L) return String.format(Locale.US, "%.1f亿", n / 100_000_000.0);
+        if (n >= 10_000L) return String.format(Locale.US, "%.1f万", n / 10_000.0);
         return String.valueOf(n);
     }
 
@@ -64,8 +66,8 @@ final class ApiUtils {
         long h = sec / 3600;
         long m = (sec % 3600) / 60;
         long s = sec % 60;
-        if (h > 0) return String.format("%d:%02d:%02d", h, m, s);
-        return String.format("%02d:%02d", m, s);
+        if (h > 0) return String.format(Locale.US, "%d:%02d:%02d", h, m, s);
+        return String.format(Locale.US, "%02d:%02d", m, s);
     }
 
 }

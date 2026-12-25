@@ -242,9 +242,8 @@ final class RecommendApi {
                 p.put("y_num", "3");
                 p.put("web_location", "1430650");
             }
-            String url = signedUrl(API + "/x/web-interface/wbi/index/top/feed/rcmd", p);
             try {
-                JSONObject o = getJson(url, REF_WWW);
+                JSONObject o = getSignedJson(API + "/x/web-interface/wbi/index/top/feed/rcmd", p, REF_WWW);
                 JSONArray arr = o.getJSONObject("data").optJSONArray("item");
                 used = req + 1;
                 if (arr == null || arr.length() == 0) break;
@@ -350,10 +349,8 @@ final class RecommendApi {
             p.put("features", "itemOpusStyle,listOnlyfans,opusBigCover,onlyfansVote,decorationCard,"
                     + "onlyfansAssetsV2,forwardListHidden,ugcDelete");
             p.put("web_location", "333.1387");
-            String url = signedUrl(API + "/x/polymer/web-dynamic/v1/feed/all", p);
-
             try {
-                JSONObject o = getJson(url, REF_T);
+                JSONObject o = getSignedJson(API + "/x/polymer/web-dynamic/v1/feed/all", p, REF_T);
                 JSONObject data = o.getJSONObject("data");
                 hasMore = data.optBoolean("has_more", false);
                 String nextOffset = data.optString("offset", "");

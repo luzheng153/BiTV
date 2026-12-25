@@ -3,8 +3,8 @@ package com.dsfish.bilitv;
 import android.util.Log;
 
 /**
- * 统一日志门面：Debug 构建照常输出，Release 构建静默 info/warn，
- * 只保留 error 便于线上排查真正失败；配合 proguard 规则可在 R8 中移除调用。
+ * 统一日志门面：Debug 构建输出全部级别；Release 构建静默 verbose/debug/info，
+ * 保留 warn 与 error（warn 用于线上定位失败原因），verbose/debug/info 由 proguard 规则在 R8 中移除。
  */
 public final class AppLog {
 
@@ -24,11 +24,11 @@ public final class AppLog {
     }
 
     public static int w(String tag, String msg) {
-        return BuildConfig.DEBUG ? Log.w(tag, msg) : 0;
+        return Log.w(tag, msg);
     }
 
     public static int w(String tag, String msg, Throwable tr) {
-        return BuildConfig.DEBUG ? Log.w(tag, msg, tr) : 0;
+        return Log.w(tag, msg, tr);
     }
 
     public static int e(String tag, String msg) {

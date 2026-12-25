@@ -37,11 +37,11 @@ final class HomeFeedPageApplier {
             loader.hisMax = 0;
             loader.hisViewAt = 0;
             loader.hisBusiness = "";
-            loader.hasMore = true;      // 允许点空态从第 1 页重试
+            loader.hasMore = page.hasMore;   // 空页没有下一页；点空态重试走 retryCurrentList() 重新从第 1 页拉
             loader.firstLoad = true;
             loader.focusListWhenLoaded = false;
             loader.cacheStore.remove(loader.cacheKeyForCurrentTab());
-            loader.showEmpty(loader.emptyTextFor(tab));
+            loader.showEmpty(loader.emptyTextFor(tab), HomeFeedLoader.EMPTY_RETRY);
             loader.notifyRecommendLoaded(tab);
             return;
         }

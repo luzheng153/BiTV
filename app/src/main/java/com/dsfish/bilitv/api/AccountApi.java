@@ -100,12 +100,17 @@ final class AccountApi {
         p.put("dm_img_cover_str",
                 "QU5HTEUgKE5WSURJQSwgTlZJRElBIEdlRm9yY2UgR1RYIDE2NjAgRGlyZWN0M0QxMSB2c181XzAgcF81XzApLCBvciBzaW1pbGFy");
         p.put("dm_img_inter", "{\"ds\":[],\"wh\":[0,0,0],\"of\":[0,0,0]}");
-        String url = signedUrl(API + "/x/space/wbi/arc/search", p);
+        String url = API + "/x/space/wbi/arc/search";
 
-        JSONObject o = new JSONObject(Http.get(url, "https://space.bilibili.com/" + mid));
+        // -352 时自动刷新 WBI 密钥重签一次；风控类错误仍走原有兜底
+        JSONObject o = getSignedRaw(url, p, "https://space.bilibili.com/" + mid);
         if (o.optInt("code") != 0) {
-            String msg = o.optString("message", "投稿列表获取失败");
-            if (isRiskControl(o.optInt("code"))) {
+            int code = o.optInt("code");
+            String msg = o.optString("message", "");
+            if (msg == null || msg.trim().isEmpty() || "null".equalsIgnoreCase(msg.trim())) {
+                msg = "投稿列表获取失败（" + code + "）";
+            }
+            if (isRiskControl(code)) {
                 Page fallback = upVideosFallback(mid, pageNo);
                 if (fallback != null) return fallback;
             }

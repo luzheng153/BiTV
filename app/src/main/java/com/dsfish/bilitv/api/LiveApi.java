@@ -43,8 +43,8 @@ final class LiveApi {
             // -352 = 需要 WBI 签名（同域名的弹幕接口就是这么过的）
             Map<String, String> p = new HashMap<>();
             p.put("platform", "web");
-            JSONObject o = getJson(
-                    signedUrl(LIVE_API + "/xlive/web-interface/v1/second/getList", p), REF_LIVE);
+            JSONObject o = getSignedJson(
+                    LIVE_API + "/xlive/web-interface/v1/second/getList", p, REF_LIVE);
             com.dsfish.bilitv.AppLog.i("BiliTV", "liveAreas(xlive) code=" + o.optInt("code")
                     + " " + o.optString("message"));
             if (o.optInt("code") == 0) LiveParsers.parseXliveAreas(o, out);
@@ -233,8 +233,7 @@ final class LiveApi {
         Map<String, String> p = new HashMap<>();
         p.put("id", String.valueOf(roomId));
         p.put("type", "0");
-        String url = signedUrl(LIVE_API + "/xlive/web-room/v1/index/getDanmuInfo", p);
-        JSONObject o = getJson(url, REF_LIVE);
+        JSONObject o = getSignedJson(LIVE_API + "/xlive/web-room/v1/index/getDanmuInfo", p, REF_LIVE);
         JSONObject data = o.optJSONObject("data");
         if (data == null) throw new Exception("弹幕信息获取失败");
         DanmuInfo info = new DanmuInfo();
@@ -265,7 +264,8 @@ final class LiveApi {
         p.put("ptype", "8");
         p.put("dolby", "5");
         p.put("panorama", "1");
-        String url = signedUrl(LIVE_API + "/xlive/web-room/v2/index/getRoomPlayInfo", p);
-        return LiveStreamResolver.resolve(getJson(url, REF_LIVE), preferCodec);
+        return LiveStreamResolver.resolve(
+                getSignedJson(LIVE_API + "/xlive/web-room/v2/index/getRoomPlayInfo", p, REF_LIVE),
+                preferCodec);
     }
 }

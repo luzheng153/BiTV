@@ -83,8 +83,8 @@ final class BrowseApi {
         Map<String, String> p = new HashMap<>();
         p.put("number", String.valueOf(number));
         p.put("web_location", "333.934");
-        JSONObject o = getJson(
-                signedUrl(API + "/x/web-interface/popular/series/one", p),
+        JSONObject o = getSignedJson(
+                API + "/x/web-interface/popular/series/one", p,
                 "https://www.bilibili.com/v/popular/weekly");
         Page page = new Page();
         page.hasMore = false;
@@ -199,9 +199,8 @@ final class BrowseApi {
         p.put("order", TextUtils.isEmpty(order) ? "totalrank" : order);
         p.put("duration", "0");
         p.put("tids", "0");
-        String url = signedUrl(API + "/x/web-interface/wbi/search/type", p);
-
-        JSONObject o = getJson(url, "https://search.bilibili.com/");
+        JSONObject o = getSignedJson(API + "/x/web-interface/wbi/search/type", p,
+                "https://search.bilibili.com/");
         JSONObject data = o.optJSONObject("data");
         Page page = new Page();
         if (data == null) return page;

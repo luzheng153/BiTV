@@ -2,12 +2,11 @@
 
 -keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
 
-# Release 构建移除 AppLog 的 debug/info/warn 调用，只保留 error。
+# Release 构建移除 AppLog 的 verbose/debug/info 调用；warn/error 保留，便于线上定位失败原因。
 -assumenosideeffects class com.dsfish.bilitv.AppLog {
     public static int v(...);
     public static int d(...);
     public static int i(...);
-    public static int w(...);
 }
 
 # 布局 XML 中的自定义 View 通过类名反射实例化，保留类与构造函数。

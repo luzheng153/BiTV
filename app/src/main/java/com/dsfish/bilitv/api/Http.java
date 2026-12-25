@@ -3,6 +3,7 @@ package com.dsfish.bilitv.api;
 import android.text.TextUtils;
 
 import com.dsfish.bilitv.util.ActiveCalls;
+import com.dsfish.bilitv.util.CookieHeader;
 import com.dsfish.bilitv.util.Sp;
 
 import java.io.IOException;
@@ -182,7 +183,7 @@ public class Http {
 
     /** GET JSON 文本 */
     public static String get(String url, String referer) throws IOException {
-        Response resp = execute(url, referer);
+        BoundResponse resp = execute(url, referer);
         try {
             ResponseBody body = resp.body();
             if (!resp.isSuccessful() || body == null) {
@@ -200,7 +201,7 @@ public class Http {
      * 没有 zlib 头），OkHttp 只会自动解 gzip，所以这里自己按响应头解压。
      */
     public static byte[] getBytes(String url, String referer) throws IOException {
-        Response resp = execute(url, referer);
+        BoundResponse resp = execute(url, referer);
         try {
             ResponseBody body = resp.body();
             if (!resp.isSuccessful() || body == null) {
@@ -280,7 +281,7 @@ public class Http {
                 }
             }
         }
-        Response resp = executeCall(client().newCall(rb.build()));
+        BoundResponse resp = executeBound(client().newCall(rb.build()));
         try {
             ResponseBody body = resp.body();
             if (!resp.isSuccessful() || body == null) throw new IOException("HTTP " + resp.code());
@@ -290,26 +291,16 @@ public class Http {
         }
     }
 
-    /** GET 并把 Set-Cookie 里的登录凭据落盘（扫码登录用） */
+    /** GET 并把 Set-Cookie 里的登录凭据落盘（扫码登录用；普通请求现在也会自动合并 Set-Cookie） */
     public static String getAndSaveCookies(String url, String referer) throws IOException {
-        Response resp = execute(url, referer);
-        try {
-            saveCookies(resp.headers("Set-Cookie"));
-            ResponseBody body = resp.body();
-            if (!resp.isSuccessful() || body == null) {
-                throw new IOException("HTTP " + resp.code());
-            }
-            return body.string();
-        } finally {
-            resp.close();
-        }
+        return get(url, referer);
     }
 
     /** POST（空表单），退出登录等需要 CSRF 的接口用 */
     public static String post(String url, String referer) throws IOException {
         Request.Builder rb = apiRequest(url, referer, true)
                 .post(new FormBody.Builder().build());
-        Response resp = executeCall(client().newCall(rb.build()));
+        BoundResponse resp = executeBound(client().newCall(rb.build()));
         try {
             if (!resp.isSuccessful()) throw new IOException("HTTP " + resp.code());
             ResponseBody body = resp.body();
@@ -332,7 +323,7 @@ public class Http {
         Request.Builder rb = apiRequest(url, referer, true)
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .post(fb.build());
-        Response resp = executeCall(client().newCall(rb.build()));
+        BoundResponse resp = executeBound(client().newCall(rb.build()));
         try {
             if (!resp.isSuccessful()) throw new IOException("HTTP " + resp.code());
             ResponseBody body = resp.body();
@@ -418,7 +409,7 @@ public class Http {
 
     private static Sample speedTestOnce(String url, String referer, long maxBytes, long maxMs,
                                         boolean useRange) {
-        Response resp = null;
+        BoundResponse resp = null;
         long start = android.os.SystemClock.elapsedRealtime();
         long bytes = 0;
         try {
@@ -427,7 +418,7 @@ public class Http {
                     .header("User-Agent", UA_PC);
             if (useRange) rb.header("Range", "bytes=0-" + (maxBytes - 1));
             if (!TextUtils.isEmpty(referer)) rb.header("Referer", referer);
-            resp = executeCall(speedClient().newCall(rb.get().build()));
+            resp = executeBound(speedClient().newCall(rb.get().build()));
             int code = resp.code();
             if (!resp.isSuccessful() && code != 206) {
                 if (code >= 400 && code < 500) return new Sample("不可用（HTTP " + code + "）", false);
@@ -439,6 +430,10 @@ public class Http {
             byte[] buf = new byte[64 * 1024];
             int n;
             while (true) {
+                // 关闭测速面板 / 离开设置页后 Thread.interrupt 与 OkHttp cancel 会生效：立刻停读
+                if (Thread.currentThread().isInterrupted()) {
+                    return new Sample("已取消", false);
+                }
                 n = in.read(buf);
                 if (n <= 0) break;              // EOF
                 bytes += n;
@@ -473,7 +468,7 @@ public class Http {
                     .header("User-Agent", UA_PC)
                     .header("Range", "bytes=0-0");
             if (!TextUtils.isEmpty(referer)) rb.header("Referer", referer);
-            Response resp = executeCall(probeClient().newCall(rb.get().build()));
+            BoundResponse resp = executeBound(probeClient().newCall(rb.get().build()));
             try {
                 return resp.isSuccessful();
             } finally {
@@ -484,13 +479,60 @@ public class Http {
         }
     }
 
-    private static Response execute(String url, String referer) throws IOException {
-        return executeCall(client().newCall(apiRequest(url, referer, true).build()));
+    private static BoundResponse execute(String url, String referer) throws IOException {
+        return executeBound(client().newCall(apiRequest(url, referer, true).build()));
     }
 
-    /** 执行同步 Call，并把它登记到当前线程的取消钩子上（Async.Job.cancel 可立即断开）。 */
-    private static Response executeCall(final Call call) throws IOException {
-        Closeable hook = ActiveCalls.bind(new Runnable() {
+    /** 绑定了取消钩子的响应：只有 close()（读完 body）时才解绑。 */
+    private static final class BoundResponse implements Closeable {
+        private final Response response;
+        private final Closeable hook;
+
+        BoundResponse(Response response, Closeable hook) {
+            this.response = response;
+            this.hook = hook;
+        }
+
+        boolean isSuccessful() {
+            return response.isSuccessful();
+        }
+
+        int code() {
+            return response.code();
+        }
+
+        ResponseBody body() {
+            return response.body();
+        }
+
+        String header(String name) {
+            return response.header(name);
+        }
+
+        List<String> headers(String name) {
+            return response.headers(name);
+        }
+
+        @Override
+        public void close() {
+            try {
+                response.close();
+            } finally {
+                try {
+                    hook.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    /**
+     * 执行同步 Call，并把它登记到当前线程的取消钩子上（Async.Job.cancel 可立即断开）。
+     * 钩子要等响应体读完、BoundResponse.close() 时才解绑：只绑到响应头返回的话，
+     * 读 body 期间取消不掉，慢响应会继续占着 Async.POOL 的线程。
+     */
+    private static BoundResponse executeBound(final Call call) throws IOException {
+        final Closeable hook = ActiveCalls.bind(new Runnable() {
             @Override
             public void run() {
                 call.cancel();
@@ -498,42 +540,39 @@ public class Http {
         });
         try {
             if (Thread.currentThread().isInterrupted()) call.cancel();
-            return call.execute();
-        } finally {
+            Response resp = call.execute();
+            saveResponseCookies(resp);
+            return new BoundResponse(resp, hook);
+        } catch (IOException | RuntimeException e) {
             try {
                 hook.close();
             } catch (Exception ignored) {
             }
+            throw e;
         }
     }
 
-    /** 从响应头里提取 Set-Cookie 中需要持久化的字段 */
+    /** 普通接口响应里带了新的登录 Cookie 也顺手合并落盘（以前只有扫码登录轮询会保存）。 */
+    private static void saveResponseCookies(Response resp) {
+        if (resp == null || resp.request() == null || resp.request().url() == null) return;
+        String host = resp.request().url().host();
+        if (host == null) return;
+        String h = host.toLowerCase(java.util.Locale.US);
+        if (!"bilibili.com".equals(h) && !h.endsWith(".bilibili.com")) return;
+        List<String> setCookies = resp.headers("Set-Cookie");
+        if (setCookies == null || setCookies.isEmpty()) return;
+        saveCookies(setCookies);
+    }
+
+    /**
+     * 从响应头里提取 Set-Cookie 中需要持久化的登录字段并合并到本地。
+     * 空值 / deleted / Max-Age=0 / 已过期视为删除该字段。
+     */
     public static void saveCookies(List<String> setCookieHeaders) {
         if (setCookieHeaders == null || setCookieHeaders.isEmpty()) return;
         String saved = Sp.get("cookie", "");
-        for (String h : setCookieHeaders) {
-            String pair = h.split(";", 2)[0];
-            if (pair.startsWith("SESSDATA=") || pair.startsWith("bili_jct=")
-                    || pair.startsWith("DedeUserID=") || pair.startsWith("sid=")
-                    || pair.startsWith("buvid3=")) {
-                String name = pair.split("=", 2)[0];
-                // 移除旧的同名 cookie 再追加
-                saved = removeCookie(saved, name);
-                saved = saved.isEmpty() ? pair : saved + "; " + pair;
-            }
-        }
-        Sp.put("cookie", saved);
-    }
-
-    private static String removeCookie(String cookies, String name) {
-        StringBuilder sb = new StringBuilder();
-        for (String c : cookies.split(";")) {
-            String t = c.trim();
-            if (t.isEmpty() || t.startsWith(name + "=")) continue;
-            if (sb.length() > 0) sb.append("; ");
-            sb.append(t);
-        }
-        return sb.toString();
+        String merged = CookieHeader.merge(saved, setCookieHeaders, System.currentTimeMillis());
+        if (!merged.equals(saved)) Sp.put("cookie", merged);
     }
 }
 

@@ -55,8 +55,18 @@ final class PlaylistRelatedController {
     private Async.Job relatedJob;
     private boolean relatedLoading = false;
     private boolean relatedError = false;
-    /** 预取下一集 / 下一条视频时，等相关推荐第一条加载完的回调 */
-    private OnFirstRelated prefetchRelatedCallback;
+    /** 等相关推荐加载完的调用方；预取与「跳过充电专属」可能同时在等，用列表避免后到的覆盖前一个 */
+    private static final class Waiter {
+        final OnFirstRelated cb;
+        final java.util.Set<String> exclude;
+
+        Waiter(OnFirstRelated cb, java.util.Set<String> exclude) {
+            this.cb = cb;
+            this.exclude = exclude;
+        }
+    }
+
+    private final List<Waiter> relatedWaiters = new ArrayList<>();
     /** 上一次渲染时上方是否有分 P 行：重试时沿用，避免滚动面板状态变化 */
     private boolean pagesAbove = false;
 
@@ -72,22 +82,48 @@ final class PlaylistRelatedController {
 
     /** 单 P / 最后一 P 播完后，下一条是相关推荐第一条；这里提前触发相关推荐加载并回调第一条。 */
     void requestFirstRelated(OnFirstRelated cb) {
+        requestRelated(cb, null);
+    }
+
+    /** 同 requestFirstRelated，但跳过 exclude 里的 bvid（充电专属自动跳过时用，避免来回切同几个视频）。 */
+    void requestFirstRelatedExcluding(OnFirstRelated cb, java.util.Set<String> exclude) {
+        requestRelated(cb, exclude);
+    }
+
+    private void requestRelated(OnFirstRelated cb, java.util.Set<String> exclude) {
         if (cb == null || !host.isVideoMode()) return;
         final String bvid = host.getBvid();
         if (TextUtils.isEmpty(bvid)) return;
         if (bvid.equals(relatedBvid)) {
-            if (!relatedItems.isEmpty() && relatedItems.get(0) != null) {
-                cb.onFirstRelated(relatedItems.get(0));
-            } else if (!relatedLoading) {
-                // 已经加载过但为空 / 失败：明确回调 null，避免调用方停在等待
-                cb.onFirstRelated(null);
+            if (relatedLoading) {
+                relatedWaiters.add(new Waiter(cb, exclude));
             } else {
-                prefetchRelatedCallback = cb;
+                // 已经加载过但不是加载中：直接回调当前结果（为空 / 失败时回 null），避免调用方停在等待
+                cb.onFirstRelated(pickRelated(exclude));
             }
             return;
         }
-        prefetchRelatedCallback = cb;
+        relatedWaiters.add(new Waiter(cb, exclude));
         loadIfNeeded();
+    }
+
+    /** 从已加载的相关推荐里挑第一条不在 exclude 里的视频；exclude 为 null 时就是第一条。 */
+    private CardItem pickRelated(java.util.Set<String> exclude) {
+        for (CardItem c : relatedItems) {
+            if (c == null || TextUtils.isEmpty(c.bvid)) continue;
+            if (exclude != null && exclude.contains(c.bvid)) continue;
+            return c;
+        }
+        return null;
+    }
+
+    private void notifyWaiters(boolean success) {
+        if (relatedWaiters.isEmpty()) return;
+        List<Waiter> waiters = new ArrayList<>(relatedWaiters);
+        relatedWaiters.clear();
+        for (Waiter w : waiters) {
+            w.cb.onFirstRelated(success ? pickRelated(w.exclude) : null);
+        }
     }
 
     /** 拉当前视频的相关推荐（每个 bvid 只拉一次；失败可手动重试）。 */
@@ -116,11 +152,7 @@ final class PlaylistRelatedController {
                 relatedLoading = false;
                 relatedItems.clear();
                 if (list != null) relatedItems.addAll(list);
-                if (prefetchRelatedCallback != null) {
-                    OnFirstRelated cb = prefetchRelatedCallback;
-                    prefetchRelatedCallback = null;
-                    cb.onFirstRelated(relatedItems.isEmpty() ? null : relatedItems.get(0));
-                }
+                notifyWaiters(true);
                 if (host.isPanelOpen()) {
                     append();
                     focusIfNeeded();
@@ -133,11 +165,7 @@ final class PlaylistRelatedController {
                 if (seq != relatedSeq || !want.equals(relatedBvid)) return;
                 relatedLoading = false;
                 relatedError = true;
-                if (prefetchRelatedCallback != null) {
-                    OnFirstRelated cb = prefetchRelatedCallback;
-                    prefetchRelatedCallback = null;
-                    cb.onFirstRelated(null);
-                }
+                notifyWaiters(false);
                 if (host.isPanelOpen()) {
                     append();
                     focusIfNeeded();
@@ -279,11 +307,11 @@ final class PlaylistRelatedController {
         }
         relatedLoading = false;
         relatedError = false;
-        prefetchRelatedCallback = null;
+        relatedWaiters.clear();
     }
 
     void destroy() {
-        prefetchRelatedCallback = null;
+        relatedWaiters.clear();
         relatedSeq++;
         if (relatedJob != null) {
             relatedJob.cancel();

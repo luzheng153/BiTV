@@ -45,7 +45,7 @@
                 android:background="@drawable/bg_live_badge"
                 android:text="正在直播"
                 android:textColor="#FFFFFFFF"
-                android:textSize="10sp"
+                android:textSize="11sp"
                 android:visibility="gone" />
         </FrameLayout>
 

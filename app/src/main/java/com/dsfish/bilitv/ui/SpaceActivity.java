@@ -44,6 +44,11 @@ public class SpaceActivity extends AppCompatActivity {
     private static final int SPAN = 4;
     private static final String NEED_LOGIN = "投稿列表需要登录，按确定键登录";
     private static final String NO_VIDEOS = "该 UP 主暂无投稿视频";
+    /** 空态按确定键的意图：由显示空态的调用方指定，不再根据当前菜单 / 是否登录反推 */
+    private static final int EMPTY_NONE = 0;
+    private static final int EMPTY_RETRY = 1;
+    private static final int EMPTY_LOGIN = 2;
+    private int emptyMode = EMPTY_NONE;
 
     private RecyclerView recycler;
     private TextView emptyView;
@@ -177,15 +182,16 @@ public class SpaceActivity extends AppCompatActivity {
         emptyView.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (selectedCollection != null) {
-                    loadMore();
-                    return;
+                switch (emptyMode) {
+                    case EMPTY_LOGIN:
+                        openLogin();
+                        break;
+                    case EMPTY_RETRY:
+                        retryList();
+                        break;
+                    default:
+                        break;
                 }
-                if (!Sp.isLogin()) {
-                    openLogin();
-                    return;
-                }
-                loadMore();
             }
         });
 
@@ -549,7 +555,7 @@ public class SpaceActivity extends AppCompatActivity {
         if (!collectionMode && !Sp.isLogin()) {
             firstLoad = false;
             if (adapter.getItemCount() == 0) {
-                showEmpty(NEED_LOGIN);
+                showEmpty(NEED_LOGIN, EMPTY_LOGIN);
                 emptyView.requestFocus();
             }
             return;
@@ -557,7 +563,7 @@ public class SpaceActivity extends AppCompatActivity {
         if (collectionMode && coll.id <= 0) return;
 
         loading = true;
-        if (firstLoad) showEmpty(getString(R.string.loading));
+        if (firstLoad) showEmpty(getString(R.string.loading), EMPTY_NONE);
 
         final int pn = pageNo;
         final int seq = listSeq;
@@ -577,10 +583,12 @@ public class SpaceActivity extends AppCompatActivity {
                 loading = false;
                 firstLoad = false;
                 if (page.items.isEmpty() && adapter.getItemCount() == 0) {
+                    // 空结果没有下一页：不能保留 hasMore=true，否则点空态会拿同一页反复请求
+                    hasMore = page.hasMore;
                     String empty = collectionMode
                             ? "该" + (coll.season ? "合集" : "系列") + "暂无视频"
                             : NO_VIDEOS;
-                    showEmpty(empty);
+                    showEmpty(empty, EMPTY_NONE);
                     return;
                 }
                 hideEmpty();
@@ -607,7 +615,8 @@ public class SpaceActivity extends AppCompatActivity {
                 firstLoad = false;
                 String msg = e.getMessage() == null ? e.toString() : e.getMessage();
                 if (adapter.getItemCount() == 0) {
-                    showEmpty(UiTexts.loadFailed(SpaceActivity.this, msg));
+                    showEmpty(UiTexts.loadFailed(SpaceActivity.this, msg), EMPTY_RETRY);
+                    focusEmptyIfNeeded();
                 } else {
                     Toast.makeText(SpaceActivity.this, msg, Toast.LENGTH_SHORT).show();
                 }
@@ -659,20 +668,45 @@ public class SpaceActivity extends AppCompatActivity {
             loadMore();
         } else {
             firstLoad = false;
-            showEmpty(NEED_LOGIN);
+            showEmpty(NEED_LOGIN, EMPTY_LOGIN);
             emptyView.requestFocus();
         }
     }
 
-    private void showEmpty(String text) {
+    /** 空态页按确定重试：重置分页后从第 1 页重新拉当前菜单。 */
+    private void retryList() {
+        if (loading) return;
+        if (selectedCollection == null && !Sp.isLogin()) {
+            showEmpty(NEED_LOGIN, EMPTY_LOGIN);
+            emptyView.requestFocus();
+            return;
+        }
+        resetList();
+        focusListWhenLoaded = true;
+        hideEmpty();
+        loadMore();
+    }
+
+    private void showEmpty(String text, int mode) {
+        emptyMode = mode;
         emptyView.setText(text);
         emptyView.setVisibility(View.VISIBLE);
         recycler.setVisibility(View.GONE);
     }
 
     private void hideEmpty() {
+        emptyMode = EMPTY_NONE;
         emptyView.setVisibility(View.GONE);
         recycler.setVisibility(View.VISIBLE);
+    }
+
+    /** 失败空态出现后把焦点放到空态上；只从空焦点 / 列表 / 空态本身接管，不抢菜单的焦点。 */
+    private void focusEmptyIfNeeded() {
+        View f = getCurrentFocus();
+        if (f == null || f == recycler || f == emptyView
+                || (f != null && recycler.findContainingItemView(f) != null)) {
+            emptyView.requestFocus();
+        }
     }
 
     private void focusFirstItem() {

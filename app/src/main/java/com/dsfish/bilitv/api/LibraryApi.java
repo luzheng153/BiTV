@@ -110,7 +110,7 @@ final class LibraryApi {
         p.put("ps", "20");
         p.put("platform", "web");
         p.put("order", "mtime");
-        JSONObject o = getJson(signedUrl(API + "/x/v3/fav/resource/list", p), REF_WWW);
+        JSONObject o = getSignedJson(API + "/x/v3/fav/resource/list", p, REF_WWW);
         JSONObject data = o.optJSONObject("data");
         if (data == null) {
             int code = o.optInt("code", 0);
@@ -166,9 +166,7 @@ final class LibraryApi {
             p.put("max", String.valueOf(curMax));
             p.put("view_at", String.valueOf(curViewAt));
             if (!TextUtils.isEmpty(curBiz)) p.put("business", curBiz);
-            String url = signedUrl(API + "/x/web-interface/history/cursor", p);
-
-            JSONObject o = getJson(url, REF_WWW);
+            JSONObject o = getSignedJson(API + "/x/web-interface/history/cursor", p, REF_WWW);
             JSONObject data = o.optJSONObject("data");
             if (data == null) {
                 if (round == 0) page.hasMore = false;

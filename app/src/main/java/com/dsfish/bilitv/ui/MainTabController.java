@@ -179,23 +179,23 @@ final class MainTabController {
         adapter.setDynamicMode(false);
 
         if (idx == MainActivity.TAB_DYNAMIC && !Sp.isLogin()) {
-            showEmpty(UiTexts.loginRequired("动态"));
+            showEmpty(UiTexts.loginRequired("动态"), HomeFeedLoader.EMPTY_LOGIN);
             emptyView.requestFocus();
             return;
         }
         if (idx == MainActivity.TAB_FOLLOW && !Sp.isLogin()) {
-            showEmpty(UiTexts.loginRequired("关注开播"));
+            showEmpty(UiTexts.loginRequired("关注开播"), HomeFeedLoader.EMPTY_LOGIN);
             emptyView.requestFocus();
             return;
         }
         if (idx == MainActivity.TAB_HISTORY && !Sp.isLogin()) {
-            showEmpty(UiTexts.loginRequired("播放历史"));
+            showEmpty(UiTexts.loginRequired("播放历史"), HomeFeedLoader.EMPTY_LOGIN);
             emptyView.requestFocus();
             return;
         }
         if (idx == MainActivity.TAB_SEARCH) {
             if (TextUtils.isEmpty(controllers.search().getKeyword())) {
-                showEmpty(activity.getString(R.string.search_hint));
+                showEmpty(activity.getString(R.string.search_hint), HomeFeedLoader.EMPTY_SEARCH_INPUT);
                 emptyView.requestFocus();
                 return;
             }
@@ -203,7 +203,7 @@ final class MainTabController {
         }
         if (idx == MainActivity.TAB_FAV) {
             if (!Sp.isLogin()) {
-                showEmpty(UiTexts.loginRequired("收藏"));
+                showEmpty(UiTexts.loginRequired("收藏"), HomeFeedLoader.EMPTY_LOGIN);
                 emptyView.requestFocus();
                 return;
             }
@@ -315,8 +315,8 @@ final class MainTabController {
         }
     }
 
-    /** 未登录等空态文案交给列表加载器统一展示。 */
-    private void showEmpty(String text) {
-        feed.showEmpty(text);
+    /** 未登录等空态文案交给列表加载器统一展示；mode 决定空态按确定键时的动作。 */
+    private void showEmpty(String text, int mode) {
+        feed.showEmpty(text, mode);
     }
 }

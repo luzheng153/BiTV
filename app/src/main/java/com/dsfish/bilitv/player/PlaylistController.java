@@ -279,6 +279,17 @@ final class PlaylistController {
         });
     }
 
+    /** 同 requestFirstRelated，但跳过 exclude 里的 bvid（充电专属自动跳过期用）。 */
+    void requestFirstRelatedExcluding(final OnFirstRelated cb, final java.util.Set<String> exclude) {
+        if (cb == null) return;
+        related.requestFirstRelatedExcluding(new PlaylistRelatedController.OnFirstRelated() {
+            @Override
+            public void onFirstRelated(CardItem item) {
+                cb.onFirstRelated(item);
+            }
+        }, exclude);
+    }
+
     /** 播完后的自动连播 / 面板展示策略。 */
     void onPlaybackEnded() {
         autoNext.onPlaybackEnded();

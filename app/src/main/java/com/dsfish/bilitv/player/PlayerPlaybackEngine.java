@@ -339,6 +339,7 @@ final class PlayerPlaybackEngine implements PlaybackMediaLauncher.Host {
             return;
         }
         String msg = e.getMessage() == null ? "加载失败" : e.getMessage();
+        com.dsfish.bilitv.AppLog.w("BiliTV", "load failed: " + msg);
         Diag.recordPlayError("取流失败：" + msg);
         host.onLoadFailed(msg);
     }

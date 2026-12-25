@@ -266,14 +266,21 @@ public class MainActivity extends AppCompatActivity implements HomeControllerPro
     }
 
     
-    /** 空态页按 OK：搜索去输入，未登录去登录，其余重试 */
+    /** 空态页按 OK：按空态显示时记录的意图执行（重试当前列表 / 去搜索输入 / 去登录）。 */
     private void onEmptyClicked() {
-        if (tabController.currentTab() == TAB_SEARCH) {
-            openSearchInput();
-        } else if (!Sp.isLogin()) {
-            userHeader.openLogin();
-        } else {
-            feed.loadMore();
+        if (feed == null) return;
+        switch (feed.emptyMode) {
+            case HomeFeedLoader.EMPTY_RETRY:
+                feed.retryCurrentList();
+                break;
+            case HomeFeedLoader.EMPTY_LOGIN:
+                userHeader.openLogin();
+                break;
+            case HomeFeedLoader.EMPTY_SEARCH_INPUT:
+                openSearchInput();
+                break;
+            default:
+                break;
         }
     }
 

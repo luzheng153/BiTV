@@ -79,7 +79,7 @@ final class CdnApi {
         p.put("isGaiaAvoided", "true");
         p.put("web_location", "1315873");
         if (PlaySettings.tryLook1080()) p.put("try_look", "1");
-        JSONObject o = getJson(signedUrl(API + "/x/player/wbi/playurl", p), REF_WWW);
+        JSONObject o = getSignedJson(API + "/x/player/wbi/playurl", p, REF_WWW);
         JSONObject data = o.optJSONObject("data");
         if (data == null) throw new Exception("测速样本取流失败");
         JSONObject dash = data.optJSONObject("dash");

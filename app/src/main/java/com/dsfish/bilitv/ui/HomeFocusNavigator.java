@@ -121,8 +121,9 @@ final class HomeFocusNavigator {
     /** 遥控器按键焦点路由；返回 true 表示已消费，false 交回 Activity 默认处理。 */
     boolean handleKeyEvent(KeyEvent event) {
         boolean first = event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0;
-        // 按了不是「下」的键：取消还没完成的平滑翻行接力，免得焦点被旧目标抢走
-        if (first && event.getKeyCode() != KeyEvent.KEYCODE_DPAD_DOWN) {
+        // 按了不是「上 / 下」的键：取消还没完成的平滑翻行接力，免得焦点被旧目标抢走
+        if (first && event.getKeyCode() != KeyEvent.KEYCODE_DPAD_DOWN
+                && event.getKeyCode() != KeyEvent.KEYCODE_DPAD_UP) {
             list.cancelPendingFocus();
         }
         // v2.7 + v2.8：顶栏按 ↓
@@ -132,9 +133,11 @@ final class HomeFocusNavigator {
             View topFocus = activity.getCurrentFocus();
             if (inTopBar(topFocus) && !pageHasMenuRows() && focusGridUnderTopBar(topFocus)) return true;
         }
-        // 镜像：网格第一行 ↑ 回到正上方的 Tab（有菜单行的页面仍先逐级回菜单）
+        // 网格里按 ↑：不在第 0 行先逐行往上挪（上一行没露出来就平滑滚一行再接力聚焦）；
+        // 只有已经在第 0 行时才回顶栏（无菜单行页面）或交给菜单逐级回退
         if (first && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP) {
             View cur = activity.getCurrentFocus();
+            if (inGrid(cur) && stepUpInList(cur)) return true;
             if (!pageHasMenuRows() && inGrid(cur) && isFirstGridRow(cur) && focusTopBarAboveCard(cur)) {
                 return true;
             }
@@ -318,6 +321,11 @@ final class HomeFocusNavigator {
     /** 追加数据后把可视锚点和焦点还原，避免列表跳回顶部 */
     void restoreAfterInsert(final int anchorPos, final int anchorTop, final int focusPos) {
         list.restoreAfterInsert(anchorPos, anchorTop, focusPos);
+    }
+
+    /** 网格里按「上」逐行回退：不在第 0 行时消费掉按键，上一行不可见就先滚出来 */
+    boolean stepUpInList(View focused) {
+        return list.stepUpInList(focused);
     }
 
     /** 网格里按「下」：目标行还没布局出来时自己滚过去 */

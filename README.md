@@ -2,7 +2,7 @@
 
 小米盒子4（Android 6.0.1 / Amlogic S905L）专用的 B 站第三方客户端，为**遥控器**设计，纯 Java 实现、无广告、无原生库。
 
-**当前版本：v4.0.9**（`versionCode 49`，`minSdk 23` / `targetSdk 28`）
+**当前版本：v4.1**（`versionCode 51`，`minSdk 23` / `targetSdk 28`）
 
 - 下载安装包：[Releases](https://github.com/luzheng153/BiTV-AndroidTV/releases)
 - 本项目仅调用 B 站公开 Web / App 接口，仅供学习交流与个人使用。
@@ -57,6 +57,7 @@
 ### 焦点与交互
 
 - **逐级焦点链**：顶栏按 ↓ 经过一级菜单、二级菜单再到列表，不跳层；直播 / 排行榜 / 热门 / 搜索二级菜单中，**焦点移动只移动焦点框，按确定键才切换页面并刷新内容**；焦点在一级 / 二级菜单按返回回到当前 Tab。
+- **网格按上逐行回退**：列表中间按 ↑ 同列逐行往上移动（上一行在屏幕外会先平滑滚出一行），只有回到真正第 0 行后再按 ↑ 才回菜单行或顶栏 Tab。
 - **顶栏**：焦点在 Tab 上只移动焦点框，按确定键才切换页面。
 - **位置记忆**：Tab 列表位置、播放列表翻页位置、二级设置焦点位置均有记忆。
 - **触摸与鼠标**：支持底部 56dp 热区拖动进度、单击暂停、双击左右半屏 ±15 秒、长按切换右侧播放列表、鼠标右键呼出设置、滚轮 ±15 秒；列表卡片支持点击与滚动。
@@ -83,7 +84,7 @@
 2. 用 U 盘拷到盒子安装，或通过 ADB 安装：
 
 ```bash
-adb install -r BiTV-v4.0.9.apk
+adb install -r BiTV-v4.1.apk
 ```
 
 覆盖安装（`-r`）会保留登录态、设置、历史记录与收藏；包名固定为 `com.dsfish.bilitv`。
@@ -100,9 +101,9 @@ adb install -r BiTV-v4.0.9.apk
 gradle --no-daemon --max-workers=2 testDebugUnitTest assembleRelease
 ```
 
-- 单元测试：23 个测试类、110 个 `@Test` 用例。
+- 单元测试：25 个测试类、118 个 `@Test` 用例。
 - Release APK 输出：`app/build/outputs/apk/release/app-release.apk`。
-- Release 已开启 R8 混淆与资源压缩，APK 约 2.8 MB；构建后自动导出 `mapping/BiTV-v4.0.9-mapping.txt` 用于还原崩溃堆栈。
+- Release 已开启 R8 混淆与资源压缩，APK 约 2.8 MB；构建后自动导出 `mapping/BiTV-v4.1-mapping.txt` 用于还原崩溃堆栈。
 - 未配置签名文件时自动退回 debug 签名；默认解码 AVC，可用 `-Pcodec=hevc` 构建默认 HEVC 版本。
 
 ---
@@ -121,7 +122,7 @@ app/src/main/java/com/dsfish/bilitv/
 └── BiliApplication.java / AppLog.java
 
 app/src/main/res/     # 布局、样式、矢量图标与位图资源
-app/src/test/         # 23 个纯 JVM 测试类（110 个用例）
+app/src/test/         # 25 个纯 JVM 测试类（118 个用例）
 app/build.gradle      # 版本号与依赖
 ```
 
@@ -143,6 +144,13 @@ app/build.gradle      # 版本号与依赖
 ---
 
 ## 七、版本历史
+
+### v4.1（versionCode 51）
+
+- UP 主空间「取关」按钮视觉修正：未聚焦时改为深灰底色 + 细灰描边，不再显示容易误认为焦点的粉色光圈；真正聚焦时仍保留粉色描边与亮色背景。
+- 代码审查 7 项修复：空态点击按意图分支（重试 / 登录 / 搜索输入）；HTTP 取消钩子保留到响应体读完；`CookieHeader` 合并/删除/过期判断与 `SESSDATA` 登录态校验；错误文案为空/`null` 回退错误码与 WBI `-352` 自动重签重试；充电专属跳过排除已跳过及上一条视频、相关推荐等待者列表防覆盖；UP 主空间空态区分重试/登录并聚焦；Release 保留 `AppLog.w`、诊断保留最近 5 条接口错误。
+- 焦点上行修复：网格中按 ↑ 逐行同列往上移动，回到第 0 行后才回菜单行或顶栏 Tab。
+- 新增 `CookieHeaderTest`、`BiliRequestMessageTest`，单元测试总数 25 个测试类 / 118 个用例。
 
 ### v4.0.9（versionCode 49）
 

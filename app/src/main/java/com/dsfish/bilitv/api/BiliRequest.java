@@ -50,17 +50,56 @@ final class BiliRequest {
 
     static JSONObject getJson(String url, String ref) throws Exception {
         try {
-            String s = Http.get(url, ref);
-            JSONObject o = new JSONObject(s);
-            int code = o.optInt("code");
-            if (code != 0) {
-                throw new Exception(o.optString("message", "接口错误 " + code));
-            }
-            return o;
+            JSONObject o = new JSONObject(Http.get(url, ref));
+            return checkJson(o);
         } catch (Exception e) {
             Diag.recordApiError(Diag.apiLabel(url), e);
+            com.dsfish.bilitv.AppLog.w("BiliTV", "api fail " + Diag.apiLabel(url) + ": " + e.getMessage());
             throw e;
         }
+    }
+
+    /**
+     * WBI 签名接口请求：遇到 -352（签名失效 / 密钥轮换）时清掉 wbi_mixin 缓存、
+     * 重新拉 nav 拿密钥并重签重试一次；失败只记录最终那次，避免 Diag 被重试刷屏。
+     */
+    static JSONObject getSignedJson(String base, Map<String, String> params, String ref) throws Exception {
+        try {
+            return checkJson(getSignedRaw(base, params, ref));
+        } catch (Exception e) {
+            Diag.recordApiError(Diag.apiLabel(base), e);
+            com.dsfish.bilitv.AppLog.w("BiliTV", "api fail " + Diag.apiLabel(base) + ": " + e.getMessage());
+            throw e;
+        }
+    }
+
+    /**
+     * 同 getSignedJson，但只负责 -352 刷新密钥重签一次，不校验 code；供需要自行处理错误码/兜底的接口使用。
+     */
+    static JSONObject getSignedRaw(String base, Map<String, String> params, String ref) throws Exception {
+        String url = signedUrl(base, new HashMap<>(params));
+        JSONObject o = new JSONObject(Http.get(url, ref));
+        if (o.optInt("code") == -352) {
+            Sp.putLong("wbi_time", 0);
+            url = signedUrl(base, new HashMap<>(params));
+            o = new JSONObject(Http.get(url, ref));
+        }
+        return o;
+    }
+
+    private static JSONObject checkJson(JSONObject o) throws Exception {
+        int code = o.optInt("code");
+        if (code != 0) {
+            throw new Exception(apiErrorMessage(code, o.optString("message", "")));
+        }
+        return o;
+    }
+
+    /** 接口报错文案：message 为空或字面量 "null" 时回退到带错误码的文案。 */
+    static String apiErrorMessage(int code, String message) {
+        String m = message == null ? "" : message.trim();
+        if (m.isEmpty() || "null".equalsIgnoreCase(m)) return "接口错误 " + code;
+        return m;
     }
 
     // ---------- B 站 App 端接口签名（piliplus 同款，web 端接口被 -352 风控时用它） ----------

@@ -1,5 +1,6 @@
 package com.dsfish.bilitv.util;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
 
@@ -23,11 +24,13 @@ public class Sp {
      * 同步落盘。只有「崩溃标记」这种断电/被杀也必须存下来的键才用它：
      * apply() 是异步写，进程被杀时可能还没写进去。
      */
+    @SuppressLint("ApplySharedPref")
     public static void putSync(String k, String v) {
         if (sp != null) sp.edit().putString(k, v).commit();
     }
 
     /** 同步落盘（迁移标记这类「只该写一次」的键） */
+    @SuppressLint("ApplySharedPref")
     public static void putSyncLong(String k, long v) {
         if (sp != null) sp.edit().putLong(k, v).commit();
     }
@@ -54,8 +57,8 @@ public class Sp {
         }
     }
 
+    /** 有效的 SESSDATA（非空且不是 deleted）才算已登录，避免过期 / 被服务端清空的 Cookie 误判。 */
     public static boolean isLogin() {
-        String c = get("cookie", "");
-        return c.contains("SESSDATA");
+        return CookieHeader.hasValidSession(get("cookie", ""));
     }
 }

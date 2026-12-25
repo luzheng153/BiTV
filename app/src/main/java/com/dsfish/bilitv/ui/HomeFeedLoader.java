@@ -27,6 +27,13 @@ import java.util.Map;
  */
 final class HomeFeedLoader {
 
+    /** 空态点击意图：显示空态时由调用方明确指定，不再用「是否登录 / 当前 Tab」反推 */
+    static final int EMPTY_NONE = 0;
+    static final int EMPTY_RETRY = 1;
+    static final int EMPTY_LOGIN = 2;
+    static final int EMPTY_SEARCH_INPUT = 3;
+    int emptyMode = EMPTY_NONE;
+
     interface Host {
         boolean isUiAlive();
 
@@ -298,14 +305,46 @@ final class HomeFeedLoader {
     }
 
     void showEmpty(String text) {
+        showEmpty(text, EMPTY_NONE);
+    }
+
+    void showEmpty(String text, int mode) {
+        emptyMode = mode;
         emptyView.setText(text);
         emptyView.setVisibility(View.VISIBLE);
         recycler.setVisibility(View.GONE);
     }
 
     void hideEmpty() {
+        emptyMode = EMPTY_NONE;
         emptyView.setVisibility(View.GONE);
         recycler.setVisibility(View.VISIBLE);
+    }
+
+    /** 失败空态出现后把焦点放到空态上；只从空焦点 / 内容区接管，不抢顶栏和菜单的焦点。 */
+    private void focusEmptyIfNeeded() {
+        View cur = activity.getCurrentFocus();
+        if (cur == null || focusNav.inContentArea(cur)) {
+            emptyView.requestFocus();
+        }
+    }
+
+    /** 空态页按确定：按显示空态时记录的意图重试当前 Tab（第 1 页重新拉取 / 收藏夹重拉）。 */
+    void retryCurrentList() {
+        int tab = host.getCurrentTab();
+        if (tab == MainActivity.TAB_FAV) {
+            if (!com.dsfish.bilitv.util.Sp.isLogin()) {
+                showEmpty(UiTexts.loginRequired("收藏"), EMPTY_LOGIN);
+                emptyView.requestFocus();
+                return;
+            }
+            adapter.clear();
+            firstLoad = true;
+            hideEmpty();
+            loadFavFolders(true);
+            return;
+        }
+        reloadCurrentList(true);
     }
 
     /**
@@ -317,7 +356,7 @@ final class HomeFeedLoader {
         loadingTab = MainActivity.TAB_FAV;
         final int lSeq = listSeq;
         if (firstLoad && adapter.getItemCount() == 0) {
-            showEmpty(activity.getString(R.string.loading));
+            showEmpty(activity.getString(R.string.loading), EMPTY_NONE);
         }
         favLoader.load(activity, new HomeFavFolderLoader.Callback() {
             @Override
@@ -327,7 +366,7 @@ final class HomeFeedLoader {
                 if (host.getCurrentTab() != MainActivity.TAB_FAV) return;
                 if (items.isEmpty()) {
                     cacheStore.remove(cacheKeyForCurrentTab());
-                    showEmpty("还没有收藏夹");
+                    showEmpty("还没有收藏夹", EMPTY_NONE);
                     emptyView.requestFocus();
                     return;
                 }
@@ -354,7 +393,7 @@ final class HomeFeedLoader {
                 if (host.getCurrentTab() != MainActivity.TAB_FAV) return;
                 String msg = e.getMessage() == null ? e.toString() : e.getMessage();
                 if (adapter.getItemCount() == 0) {
-                    showEmpty(UiTexts.loadFailed(activity, msg));
+                    showEmpty(UiTexts.loadFailed(activity, msg), EMPTY_RETRY);
                     emptyView.requestFocus();
                 } else {
                     Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show();
@@ -374,7 +413,7 @@ final class HomeFeedLoader {
         }
         loadingTab = currentTab;
         if (firstLoad && adapter.getItemCount() == 0) {
-            showEmpty(activity.getString(R.string.loading));
+            showEmpty(activity.getString(R.string.loading), EMPTY_NONE);
         }
 
         final int tab = currentTab;
@@ -419,6 +458,7 @@ final class HomeFeedLoader {
                 if (query.rankStale(controllers)) return;
                 if (query.hotStale(controllers)) return;
                 Diag.recordApiError(HomeFeedQuery.labelForDiag(tab), e);
+                com.dsfish.bilitv.AppLog.w("BiliTV", "feed " + tab + " load failed: " + e.getMessage());
                 boolean sameTab = tab == host.getCurrentTab();
                 if (sameTab && loadingTab == tab) loadingTab = -1;
                 if (sameTab) {
@@ -429,7 +469,8 @@ final class HomeFeedLoader {
                 if (!sameTab) return;   // 别的 Tab 的失败别弹到当前 Tab 上，loadingTab 也不碰
                 String msg = e.getMessage() == null ? e.toString() : e.getMessage();
                 if (adapter.getItemCount() == 0) {
-                    showEmpty(UiTexts.loadFailed(activity, msg));
+                    showEmpty(UiTexts.loadFailed(activity, msg), EMPTY_RETRY);
+                    focusEmptyIfNeeded();
                 } else {
                     Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show();
                 }

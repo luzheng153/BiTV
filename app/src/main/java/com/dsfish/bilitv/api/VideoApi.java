@@ -254,7 +254,7 @@ final class VideoApi {
         p.put("panorama", "1");
         JSONObject data = null;
         try {
-            JSONObject o = getJson(signedUrl(API + "/x/player/wbi/playurl", p), REF_WWW);
+            JSONObject o = getSignedJson(API + "/x/player/wbi/playurl", p, REF_WWW);
             data = o.optJSONObject("data");
         } catch (Exception e) {
             com.dsfish.bilitv.AppLog.w("BiliTV", "video dash request failed: " + e.getMessage());
@@ -304,7 +304,7 @@ final class VideoApi {
             p2.put("isGaiaAvoided", "true");
             p2.put("web_location", "1315873");
             if (PlaySettings.tryLook1080()) p2.put("try_look", "1");
-            JSONObject o2 = getJson(signedUrl(API + "/x/player/wbi/playurl", p2), REF_WWW);
+            JSONObject o2 = getSignedJson(API + "/x/player/wbi/playurl", p2, REF_WWW);
             JSONObject d2 = o2.getJSONObject("data");
             JSONArray durl = d2.optJSONArray("durl");
             if (durl == null || durl.length() == 0) throw new Exception("无播放地址");

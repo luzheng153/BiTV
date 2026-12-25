@@ -23,6 +23,8 @@ final class PlayerContentBridge implements PlaylistController.Host,
     private PlayerOverlayController overlay;
     private PlayerDanmakuController danmaku;
     private PlayerHistoryReporter historyReporter;
+    /** 正在执行充电专属自动跳过：此时切换视频不能清空跳过记录 */
+    private boolean skippingUpower = false;
 
     PlayerContentBridge(PlayerActivity activity, PlayerSession session,
                         PlayerViewportController viewport) {
@@ -80,31 +82,51 @@ final class PlayerContentBridge implements PlaylistController.Host,
         engine.load();
     }
 
-    /** 充电专属视频被拦截后跳到下一条：优先下一 P / 合集下一集，否则播相关推荐第一条。 */
+    /** 充电专属视频被拦截后跳到下一条：优先下一 P / 合集下一集，否则播相关推荐里没试过的一条。 */
     void skipUpowerExclusive() {
         if (session.destroyed) return;
+        final String curBvid = session.bvid;
+        if (!TextUtils.isEmpty(curBvid)) session.upowerSkippedBvids.add(curBvid);
         if (playlist.hasNextItem()) {
-            playPage(playlist.getCurPage() + 1);
+            skippingUpower = true;
+            try {
+                playPage(playlist.getCurPage() + 1);
+            } finally {
+                skippingUpower = false;
+            }
             return;
         }
-        final String curBvid = session.bvid;
-        playlist.requestFirstRelated(new PlaylistController.OnFirstRelated() {
+        // 排除：本次会话已判定为充电专属的、当前这条、以及刚看完的上一条；
+        // 推荐列表里只剩这些时直接停下，不再 A → B → A 来回切
+        final java.util.Set<String> exclude = new java.util.HashSet<>(session.upowerSkippedBvids);
+        if (!TextUtils.isEmpty(curBvid)) exclude.add(curBvid);
+        if (!TextUtils.isEmpty(session.prevBvid)) exclude.add(session.prevBvid);
+        playlist.requestFirstRelatedExcluding(new PlaylistController.OnFirstRelated() {
             @Override
             public void onFirstRelated(CardItem item) {
                 if (!isAlive()) return;
-                if (item == null || TextUtils.isEmpty(item.bvid)
-                        || item.bvid.equals(curBvid)) {
-                    overlay.showInfo("该视频为充电专属，没有下一条可播放");
+                if (item == null || TextUtils.isEmpty(item.bvid) || exclude.contains(item.bvid)) {
+                    overlay.showInfo("该视频为充电专属，没有其他可播放的相关推荐");
                     return;
                 }
-                playVideo(item.bvid, item.title);
+                switchToVideo(item.bvid, item.title);
             }
-        });
+        }, exclude);
     }
 
-    /** 在当前界面里换一个视频继续播（相关推荐点选） */
+    /** 在当前界面里换一个视频继续播（相关推荐点选 / 手动选播）：清空充电跳过记录后走统一切换流程。 */
     @Override
     public void playVideo(String newBvid, String newTitle) {
+        if (TextUtils.isEmpty(newBvid)) return;
+        if (!skippingUpower) {
+            session.upowerSkippedBvids.clear();
+            session.prevBvid = "";
+        }
+        switchToVideo(newBvid, newTitle);
+    }
+
+    /** 换视频的实际流程（不修改充电跳过记录）。 */
+    private void switchToVideo(String newBvid, String newTitle) {
         if (TextUtils.isEmpty(newBvid)) return;
         playlist.hide();
         historyReporter.stop();
@@ -112,6 +134,9 @@ final class PlayerContentBridge implements PlaylistController.Host,
         engine.stopForReload();
         session.historyAid = 0;
         viewport.clearSourceSize();
+        if (!TextUtils.isEmpty(session.bvid) && !session.bvid.equals(newBvid)) {
+            session.prevBvid = session.bvid;
+        }
         session.bvid = newBvid;
         session.title = newTitle;
         if (!TextUtils.isEmpty(newTitle)) activity.setTitle(newTitle);

@@ -86,24 +86,20 @@ final class HomeListController {
     }
 
     /**
-     * 焦点是不是落在网格「当前第一可见行」里。
-     * 用第一可见行而不是第 0 行：列表滚下去以后，屏幕上最上面那一行才是「第一行」，
-     * 从那里按 ↑ 才该回菜单；中间那几行按 ↑ 只该往上挪一行。
+     * 焦点是不是落在网格真正的第 0 行（列表最上面那一行）。
+     * 不能用「第一可见行」：列表滚下去后第一可见行在中间，从那里按 ↑ 直接回菜单/顶栏会跳过
+     * 上面还没看到的几行；中间行按 ↑ 应该逐行往上走，只有回到第 0 行再按 ↑ 才离开列表。
      */
     boolean isFirstGridRow(View f) {
         if (f == null || recycler == null) return false;
         RecyclerView.LayoutManager anyLm = recycler.getLayoutManager();
         if (!(anyLm instanceof LinearLayoutManager)) return false;
         LinearLayoutManager lm = (LinearLayoutManager) anyLm;
-        int first = lm.findFirstVisibleItemPosition();
-        if (first == RecyclerView.NO_POSITION) first = 0;
-        int rowStart = first - (first % MainActivity.SPAN);
-        if (f == recycler) return lm.findViewByPosition(rowStart) != null;
+        if (f == recycler) return lm.findFirstVisibleItemPosition() == 0;
         View item = recycler.findContainingItemView(f);
         if (item == null) return false;
         int pos = recycler.getChildAdapterPosition(item);
-        if (pos < 0) return false;
-        return pos >= rowStart && pos < rowStart + MainActivity.SPAN;
+        return pos >= 0 && pos < MainActivity.SPAN;
     }
 
     /** 焦点是不是在内容区（卡片、RecyclerView 本身、空态页） */
@@ -254,6 +250,43 @@ final class HomeListController {
                 });
             }
         });
+    }
+
+    /**
+     * 网格里按「上」：不在第 0 行时逐行往上走；上一行还没布局出来就先平滑往上滚一行再接力聚焦。
+     * 返回 false 表示已经在第 0 行（交给上层回菜单 / 顶栏）。
+     */
+    boolean stepUpInList(View focused) {
+        if (recycler == null) return false;
+        View item = recycler.findContainingItemView(focused);
+        if (item == null) return false;
+        RecyclerView.LayoutManager lm = recycler.getLayoutManager();
+        if (!(lm instanceof LinearLayoutManager)) return false;
+        int pos = recycler.getChildAdapterPosition(item);
+        if (pos < MainActivity.SPAN) return false;
+        int prev = pos - MainActivity.SPAN;
+        View target = lm.findViewByPosition(prev);
+        if (target == null) {
+            smoothScrollPrevRowIntoView(prev, item);
+            return true;
+        }
+        target.requestFocus();
+        return true;
+    }
+
+    /** 上一行还没布局出来时，先平滑往上滚一行高度，布局好后由 onScrolled 接力聚焦。 */
+    private void smoothScrollPrevRowIntoView(final int pos, View fromItem) {
+        if (recycler == null || fromItem == null) return;
+        int topMargin = 0, bottomMargin = 0;
+        android.view.ViewGroup.LayoutParams raw = fromItem.getLayoutParams();
+        if (raw instanceof android.view.ViewGroup.MarginLayoutParams) {
+            topMargin = ((android.view.ViewGroup.MarginLayoutParams) raw).topMargin;
+            bottomMargin = ((android.view.ViewGroup.MarginLayoutParams) raw).bottomMargin;
+        }
+        int rowH = fromItem.getHeight() + topMargin + bottomMargin;
+        if (rowH <= 0) rowH = fromItem.getHeight();
+        pendingFocusPos = pos;
+        recycler.smoothScrollBy(0, -(rowH + 2));
     }
 
     /** 网格里按「下」：目标行还没布局出来时自己滚过去，别让原生焦点搜索把焦点弹回顶部 */
